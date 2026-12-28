@@ -228,7 +228,7 @@ function workView(s) {
   const st = L.current(s);
   return `${head(s)}<section class="exercise rest"><p class="kicker">${st.phase === 'warmup' ? '워밍업' : st.phase === 'routine' ? `${st.sets > 1 ? `${st.logs.length + 1}/${st.sets}세트` : '진행 중'}${sideOf(s, st) ? ' · ' + sideOf(s, st) : ''}` : `${st.logs.length + 1}/${st.sets}세트${st.ex.unilateral ? (s.side === 'L' ? ' · 왼쪽' : ' · 오른쪽') : ''}`}</p><h1>${esc(st.ex.name)}</h1>${ring(s.timer)}
     <p class="cue">${esc(st.ex.cue)}</p>${timerPause(s.timer)}</section>
-    <div class="dock"><button class="btn big" data-act="tStop">${st.phase === 'warmup' ? '완료하고 다음으로' : st.phase === 'routine' ? '여기까지 하고 다음' : '여기까지 기록'}</button></div>`;
+    <div class="dock"><button class="btn big" data-act="tStop">${st.phase === 'warmup' ? '완료하고 다음으로' : st.phase === 'routine' ? '여기까지 하고 다음' : '여기까지 기록'}</button>${st.phase === 'routine' ? '<div class="pair"><button class="btn ghost" data-act="wSkip">건너뛰기</button><button class="btn ghost" data-act="wMenu">더보기</button></div>' : ''}</div>`;
 }
 function betweenView(s) {
   const i = s.between.step, st = s.steps[i], n = L.nextPending(s), nx = s.steps[n];
