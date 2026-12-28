@@ -115,7 +115,9 @@ async function main() {
   ok('휴식을 건너뛰면 예약된 알림 취소');
 
   await click('wMenu'); await click('wEnd'); await sleep(0.5);
-  await click('wSave', '[data-v="next"]'); await until(async () => (await text()).includes('PUSH A'), 'saved');
+  await click('wSave', '[data-v="next"]');
+  // 저장 버튼에도 'PUSH A'가 적혀 있으므로 홈으로 돌아온 것까지 확인한다.
+  await until(() => js(`location.hash==='#home'&&document.querySelector('.hero h1')?.innerText==='PUSH A'&&!!document.querySelector('[data-act=startWorkout]')`), 'saved');
   ok('운동 저장 후 PUSH A로 전환');
 
   // 밤 스트레칭: 잠긴 채로 준비 → 유지 → 좌우 변경이 이어지는지
@@ -127,7 +129,7 @@ async function main() {
   sh('input keyevent 224'); await sleep(1); sh('wm dismiss-keyguard'); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
   await until(async () => (await text()).includes('오른쪽'), '스트레칭 복원');
   await click('wMenu'); await click('wEnd'); await sleep(0.5); await click('wDiscard'); await sleep(0.3); await click('answer');
-  await until(async () => (await text()).includes('PUSH A'), 'home after routine');
+  await until(() => js(`location.hash==='#home'&&document.querySelector('.hero h1')?.innerText==='PUSH A'&&!!document.querySelector('[data-act=startWorkout]')`), 'home after routine');
   ok('화면 잠금 중 스트레칭 시작·5초 전·좌우 변경 알림, 순환 단계 유지');
 
   // 백업 저장: 시스템 파일 저장 화면을 실제로 거친다.
