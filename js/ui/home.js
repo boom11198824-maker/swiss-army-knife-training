@@ -40,7 +40,7 @@ function todayCard(weight) {
   daily('NIGHT', '약 10분');
   return `<section class="card list"><h2>오늘의 훈련</h2>${rows.join('')}</section>`;
 }
-const weightRow = (name, sub) => { const n = state.sessions.filter((s) => LIFT.includes(s.type) && s.date === L.localDate()); return n.length ? row(esc(n.map((s) => s.name).join(', ')), `다음: ${esc(name)}`, '완료', '') : row(esc(name), sub, '', ''); };
+const weightRow = (name, sub) => { const n = state.sessions.filter((s) => LIFT.includes(s.type) && s.date === L.localDate()); return n.length ? row(esc(n.map((s) => s.name).join(', ')), state.program.phase === 'TEAM' ? '오늘 웨이트' : `다음: ${esc(name)}`, '완료', '') : row(esc(name), sub, '', ''); };
 
 /** 요일 기반 팀 훈련 모드의 홈. 8일 순환 위치는 읽지도 바꾸지도 않는다. */
 function teamHome() {
