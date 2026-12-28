@@ -132,3 +132,20 @@ test('백업: 새 데이터 왕복, 예전 백업 복원, 손상 파일 거부',
   assert.ok(P.ensureProgram(old.program).routines.MORNING);
   assert.equal(L.monthSummary([team, testRec, { ...team, type: 'NIGHT' }], '2027-03').workouts, 1);
 });
+
+test('중량을 들고 버티는 종목: 중량과 시간을 함께 기록하고 다음 세트로 이어진다', () => {
+  const p = P.applyPhase(P.newProgram(), 'FOUNDATION');
+  const s = L.newSession(p, defaultCycle(), 'PULL_A', 'normal', T0);
+  L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'suitcase-hold'), T0);
+  s.draft = { ...L.makeDraft(L.current(s), null), weight: 24 };
+  L.startWork(s, T0); L.settle(s, T0 + sec(30));
+  L.startWork(s, T0 + sec(40)); L.settle(s, T0 + sec(70));
+  const st = L.current(s);
+  assert.deepEqual([st.logs[0].weight, st.logs[0].seconds, st.logs[0].eval], [24, 30, 'hit']);
+  assert.equal(L.makeDraft(st, null).weight, 24);
+  assert.equal(L.makeDraft({ ...st, logs: [] }, L.lastRecord([L.finalize(s)], 'PULL_A', 'suitcase-hold')).weight, 24);
+  assert.equal(L.volume(st), null);
+  L.goTo(s, s.steps.findIndex((x) => x.phase === 'hang'), T0);
+  L.startWork(s, T0); L.settle(s, T0 + sec(30));
+  assert.equal(L.current(s).logs[0].weight, null);
+});

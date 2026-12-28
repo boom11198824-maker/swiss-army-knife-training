@@ -13,6 +13,15 @@ const PHASE = { warmup: '워밍업', plyo: '플라이오메트릭', routine: '�
 const commit = () => { saveActive(); render(); };
 const isEmptyWeight = (ex, w) => ex.load !== 'none' && w == null;
 let weightWarned = null;
+/** 중량이 비어 있으면 세트마다 한 번만 알리고 멈춘다. */
+function needWeight(st) {
+  const s = S(), key = `${s.id}/${s.cursor}/${st.logs.length}`;
+  if (st.ex.load === 'none' || !isEmptyWeight(st.ex, draft().weight) || weightWarned === key) return false;
+  weightWarned = key;
+  $('#in-weight')?.focus();
+  toast('중량을 입력하세요. 한 번 더 누르면 중량 없이 기록합니다.');
+  return true;
+}
 
 function draft() {
   const s = S(), st = L.current(s);
@@ -118,7 +127,7 @@ function setView(s) {
   const over = s.restOverAt != null;
   const n = st.logs.length + 1;
   const timed = !!ex.seconds;
-  const d = timed ? null : draft();
+  const loaded = ex.load !== 'none', d = timed && !loaded ? null : draft();
   const oneRm = ex.id === 'speed-trapbar' ? (state.settings.trapbar1rm ? `<p class="muted">1RM ${fmt(state.settings.trapbar1rm)}kg 기준 40~50%: ${fmt(state.settings.trapbar1rm * 0.4)}~${fmt(state.settings.trapbar1rm * 0.5)}kg</p>` : '<p class="muted">설정에 트랩바 1RM을 입력하면 참고 범위를 보여줍니다.</p>') : '';
   return `${head(s)}
   <section class="exercise">
@@ -126,7 +135,7 @@ function setView(s) {
     <h1>${esc(ex.name)}</h1>${ex.en ? `<p class="muted">${esc(ex.en)}</p>` : ''}
     <div class="goal"><div><small>세트</small><b class="num">${n}<i>/${st.sets}</i></b></div><div><small>목표</small><b>${repsText(ex)}</b></div><div><small>${ex.evalType === 'rir' ? '강도' : '기준'}</small><b class="${goalText(ex).length > 8 ? 'long' : ''}">${esc(goalText(ex)) || '–'}</b></div><div><small>휴식</small><b>${ex.rest}초</b></div></div>
     ${tempoLine(ex)}<p class="cue">${esc(ex.cue)}</p>
-    ${timed ? '' : `<div class="inputs">${ex.load === 'none' ? '' : stepper('중량 kg', 'weight', d.weight, ex, loadHint(ex))}${stepper(ex.unilateral ? '횟수 (한쪽)' : '횟수', 'reps', d.reps, ex, '')}</div>`}
+    ${d ? `<div class="inputs">${loaded ? stepper('중량 kg', 'weight', d.weight, ex, loadHint(ex)) : ''}${timed ? '' : stepper(ex.unilateral ? '횟수 (한쪽)' : '횟수', 'reps', d.reps, ex, '')}</div>` : ''}
     ${setChips(st, i)}
     ${st.logs.length && st.logs[st.logs.length - 1].eval == null ? rateLast(st, i) : ''}
     ${lastLine(s, st)}${oneRm}
@@ -208,7 +217,7 @@ function restView(s) {
   const st = L.current(s);
   const n = st.logs.length + 1;
   if (st.forId) prepWork(s, st);
-  const what = st.forId ? warmText(st, st.logs.length) : `${st.ex.seconds || st.ex.load === 'none' ? '' : (draft().weight == null ? '중량 미설정' : fmt(draft().weight) + 'kg') + ' × '}${repsText(st.ex)}`;
+  const what = st.forId ? warmText(st, st.logs.length) : `${st.ex.load === 'none' ? '' : (draft().weight == null ? '중량 미설정' : fmt(draft().weight) + 'kg') + ' × '}${repsText(st.ex)}`;
   return `${head(s)}<section class="exercise rest"><p class="kicker">휴식</p>${ring(s.timer)}${restKeys(s.timer)}
     ${rateLast(st, s.cursor)}
     <div class="next"><small>다음 세트</small><b>${esc(st.ex.name)}</b><span>${n}/${st.sets}세트 · ${what}</span>${tempoLine(st.ex)}</div>
@@ -286,7 +295,7 @@ export function tick(visible) {
 function editLogSheet(si, li) {
   const st = S().steps[si], l = st.logs[li], { ex } = st;
   openSheet(`<h2>${esc(ex.name)} ${li + 1}세트</h2><form id="logForm" data-s="${si}" data-l="${li}">
-    ${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : `${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight, { attr: ex.fixedWeight ? 'readonly' : '' })}${field('횟수', 'reps', l.reps)}`}${plyoFields(ex, l)}
+    ${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight, { attr: ex.fixedWeight ? 'readonly' : '' })}${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : field('횟수', 'reps', l.reps)}${plyoFields(ex, l)}
     ${check('자세 무너짐', 'formBreak', l.formBreak)}${field('메모', 'memo', l.memo, { text: true })}</form>
     <div class="q">${evalChips('wRateSheet', ex, l.eval, `data-s="${si}" data-l="${li}"`)}</div>
     <div class="stack"><button class="btn primary" data-act="wSaveLog">저장</button><button class="btn danger" data-act="wDelLog" data-s="${si}" data-l="${li}">이 세트 삭제</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
@@ -311,7 +320,7 @@ act({
   wPrepSet: () => { const s = S(), st = L.current(s), { weight, reps } = L.warmTarget(st, st.logs.length); L.completeSet(s, { weight, reps }, Date.now()); commit(); scrollTo(0, 0); },
   wWarmAdd: () => { if (!L.addWarmSet(S(), Date.now())) return toast('워밍업 세트는 본세트를 시작하기 전에 4세트까지 넣을 수 있습니다.'); closeSheet(); commit(); scrollTo(0, 0); },
   wStretch: (el) => { L.current(S()).eval = el.dataset.v; commit(); },
-  wWork: () => { L.startWork(S(), Date.now()); commit(); },
+  wWork: () => { const st = L.current(S()); if (['main', 'core'].includes(st.phase) && S().side === 'L' && needWeight(st)) return; $('#toast').classList.remove('on'); L.startWork(S(), Date.now()); commit(); },
   tStop: () => { const s = S(), left = s.side === 'L'; L.stopWork(s, Date.now()); announce(s, left && s.side === 'R' ? 'side-end' : 'work-end'); commit(); },
   tAdj: (el) => { L.adjustTimer(S(), Number(el.dataset.d), Date.now()); commit(); tick(true); },
   tPause: () => { L.pauseTimer(S(), Date.now()); commit(); },
@@ -327,12 +336,7 @@ act({
   wDone: () => {
     const s = S(), st = L.current(s), d = draft();
     if (d.reps == null) return toast('실제 횟수를 입력하세요.');
-    const key = `${s.id}/${s.cursor}/${st.logs.length}`;
-    if (isEmptyWeight(st.ex, d.weight) && weightWarned !== key) {
-      weightWarned = key;
-      $('#in-weight').focus();
-      return toast('중량을 입력하세요. 한 번 더 누르면 중량 없이 기록합니다.');
-    }
+    if (needWeight(st)) return;
     $('#toast').classList.remove('on');
     L.completeSet(s, { weight: st.ex.load === 'none' ? null : d.weight, reps: d.reps }, Date.now());
     commit();
@@ -349,7 +353,7 @@ act({
   wEditLog: (el) => editLogSheet(Number(el.dataset.s), Number(el.dataset.l)),
   wSaveLog: () => {
     const f = $('#logForm'), st = S().steps[f.dataset.s], ex = st.ex;
-    const v = ex.seconds ? { seconds: num(f.seconds.value) } : { reps: num(f.reps.value), ...(ex.load === 'none' ? {} : { weight: num(f.weight.value) }) };
+    const v = { ...(ex.seconds ? { seconds: num(f.seconds.value) } : { reps: num(f.reps.value) }), ...(ex.load === 'none' ? {} : { weight: num(f.weight.value) }) };
     if ((ex.seconds ? v.seconds : v.reps) == null) return toast('숫자를 확인하세요.');
     if (f.weight?.value.trim() && v.weight == null) return toast('중량을 확인하세요.');
     L.editLog(st, f.dataset.l, { ...v, ...readPlyo(ex, f), formBreak: f.formBreak.checked, memo: f.memo.value });

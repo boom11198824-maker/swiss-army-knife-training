@@ -290,7 +290,7 @@ function workDone(s, seconds, at) {
   s.timer = null;
   if (st.phase === 'warmup') { completeStep(s, at); return 'work-end'; }
   if (st.ex.unilateral && s.side === 'L') { s.side = 'R'; s.sideSec = seconds; autoReady(s, at); return 'side-end'; }
-  completeSet(s, { seconds: st.ex.unilateral ? Math.min(seconds, s.sideSec ?? seconds) : seconds }, at);
+  completeSet(s, { weight: st.ex.load === 'none' ? null : s.draft?.weight ?? null, seconds: st.ex.unilateral ? Math.min(seconds, s.sideSec ?? seconds) : seconds }, at);
   return 'work-end';
 }
 export function stopWork(s, now) {

@@ -77,7 +77,7 @@ function extraCard(s) {
 function logSheet(si, li) {
   const st = rec().steps[si], { ex } = st, l = st.logs[li] || { ...(st.logs.at(-1) || {}), eval: null, formBreak: false, memo: '', landing: null, jump: null, pain: false };
   openSheet(`<h2>${esc(ex.name)} ${li < 0 ? '세트 추가' : `${li + 1}세트`}</h2><form id="recForm" data-s="${si}" data-l="${li}" data-eval="${esc(l.eval ?? '')}">
-    ${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : `${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight)}${field('횟수', 'reps', l.reps)}`}${plyoFields(ex, l)}${check('자세 무너짐', 'formBreak', l.formBreak)}${field('메모', 'memo', l.memo, { text: true })}</form>
+    ${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight)}${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : field('횟수', 'reps', l.reps)}${plyoFields(ex, l)}${check('자세 무너짐', 'formBreak', l.formBreak)}${field('메모', 'memo', l.memo, { text: true })}</form>
     <div class="q">${evalChips('recEval', ex, l.eval)}</div><div class="stack"><button class="btn primary" data-act="recLogSave">저장</button>${li < 0 ? '' : '<button class="btn danger" data-act="recLogDel">이 세트 삭제</button>'}<button class="btn ghost" data-act="closeSheet">취소</button></div>`);
 }
 const copy = () => structuredClone(rec());

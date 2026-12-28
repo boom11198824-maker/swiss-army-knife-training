@@ -63,7 +63,7 @@ const lib = (id, o = {}) => ({ ...clone(LIBRARY.flatMap(([, l]) => l).find((e) =
 const CORE = {
   LEG_A: (p) => [p('copenhagen', { sets: 2, seconds: 20 }), abs('reverse-crunch', '리버스 크런치', 3, 15, 'none', '다리를 흔들지 말고 골반을 바닥에서 말아 올립니다.')],
   PUSH_A: (p) => [p('pallof', { sets: 2 }), abs('cable-crunch', '중량 케이블 크런치', 3, [10, 15], 'machine', '엉덩이는 고정하고 갈비뼈를 골반 쪽으로 말아 내립니다.'), abs('hanging-knee-raise', '행잉 니 레이즈', 2, [10, 15], 'none', '반동 없이 골반을 말아 올립니다.')],
-  PULL_A: () => [timed('suitcase-hold', '수트케이스 홀드', 2, 30, brace({ evalType: 'time', cue: '한 손에만 무게를 들고 몸이 기울지 않게 버팁니다. 사용한 무게는 세트 메모에 남기세요.', tempo: '움직이지 않고 버티기 · 호흡 계속' })), abs('ab-rollout', '앱 롤아웃', 3, [8, 12], 'none', '허리가 꺾이지 않는 범위까지만 나갑니다.')],
+  PULL_A: () => [timed('suitcase-hold', '수트케이스 홀드', 2, 30, brace({ evalType: 'time', load: 'dumbbell', dbCount: 1, cue: '한 손에만 무게를 들고 몸이 기울지 않게 버팁니다.', tempo: '움직이지 않고 버티기 · 호흡 계속' })), abs('ab-rollout', '앱 롤아웃', 3, [8, 12], 'none', '허리가 꺾이지 않는 범위까지만 나갑니다.')],
   LEG_B: (p) => [p('dead-bug', { sets: 2 }), abs('reverse-crunch', '리버스 크런치', 3, 15, 'none', '다리를 흔들지 말고 골반을 바닥에서 말아 올립니다.')],
   PUSH_B: () => [ex('woodchop', '케이블 우드찹', 2, 10, brace({ load: 'machine', evalType: 'form', cue: '팔이 아니라 몸통으로 돌리고 골반은 버팁니다.', tempo: '힘차게 돌리고 · 천천히 되돌리기' })), abs('cable-crunch', '중량 케이블 크런치', 3, [10, 15], 'machine', '엉덩이는 고정하고 갈비뼈를 골반 쪽으로 말아 내립니다.'), abs('hanging-knee-raise', '행잉 니 레이즈', 2, [10, 15], 'none', '반동 없이 골반을 말아 올립니다.')],
   PULL_B: () => [timed('side-plank', '사이드 플랭크', 2, 30, brace({ evalType: 'time', cue: '머리부터 발끝까지 일직선을 유지합니다.', tempo: '움직이지 않고 버티기 · 호흡 계속' })), abs('ab-rollout', '앱 롤아웃', 3, [8, 12], 'none', '허리가 꺾이지 않는 범위까지만 나갑니다.')],

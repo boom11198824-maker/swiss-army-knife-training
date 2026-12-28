@@ -79,7 +79,7 @@ export const repsText = (ex) => {
 export const rirText = (ex) => (ex.rirMin == null ? '' : `RIR ${ex.rirMax != null && ex.rirMax !== ex.rirMin ? `${ex.rirMin}~${ex.rirMax}` : ex.rirMin}`);
 export const goalText = (ex) => (ex.evalType === 'rir' ? rirText(ex) : ex.note || (ex.seconds ? '시간 달성' : '')) || '';
 export const loadHint = (ex) => ({ barbell: '바 포함 총중량', dumbbell: `한 손 기준${ex.dbCount === 1 ? ' · 1개 사용' : ''}`, machine: '기구 표시 중량', none: '맨몸' })[ex.load];
-export const logText = (ex, l) => (ex.dist ? ex.dist : ex.seconds ? `${fmt(l.seconds)}초` : `${ex.load === 'none' ? '' : l.weight == null ? '중량 미기록 · ' : fmt(l.weight) + 'kg × '}${fmt(l.reps)}회`);
+export const logText = (ex, l) => (ex.dist ? ex.dist : `${ex.load === 'none' ? '' : l.weight == null ? '중량 미기록 · ' : fmt(l.weight) + 'kg × '}${ex.seconds ? `${fmt(l.seconds)}초` : `${fmt(l.reps)}회`}`);
 export const logFull = (ex, l) => [logText(ex, l), evalText(ex, l), l.landing ? `착지 ${LANDING.find(([v]) => v === l.landing)?.[1]}` : '', l.contacts != null ? `접촉 ${fmt(l.contacts)}회` : '', l.jump != null ? `${fmt(l.jump)}cm` : '', l.pain ? '불편감' : '', l.formBreak ? '자세 무너짐' : ''].filter(Boolean).join(' · ');
 export const tag = (s) => `<span class="tag ${TYPES[s.type].cls}${s.status === 'partial' ? ' part' : ''}">${esc(s.name)}</span>`;
 export const chips = (name, opts, val, extra = '') => `<div class="chips">${opts.map(([v, l]) => `<button class="chip${String(val) === v ? ' on' : ''}" aria-pressed="${String(val) === v}" data-act="${name}" data-v="${v}" ${extra}>${l}</button>`).join('')}</div>`;
