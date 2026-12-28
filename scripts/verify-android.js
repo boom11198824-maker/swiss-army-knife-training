@@ -47,7 +47,7 @@ async function main() {
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await connect();
   await until(async () => (await text()).includes('LEG A'), 'home');
-  shot('1-home');
+  await sleep(2); shot('1-home');
   ok('비행기 모드에서 설치·실행');
   const perms = sh(`dumpsys package ${PKG}`);
   assert.ok(!perms.includes('android.permission.INTERNET'));
@@ -59,21 +59,21 @@ async function main() {
   await click('wWork');
   await until(() => sh('dumpsys alarm').includes(`${PKG}/.AlarmReceiver`) || sh('dumpsys alarm').includes('AlarmReceiver'), 'alarm booked', 10);
   shot('2-hang');
-  // 잠금 + 배터리 사용 + 절전(Doze) 강제
+  // 잠금 + 배터리 사용. 절전(Doze)도 요청하지만 알람이 임박하면 시스템이 거부할 수 있다.
   adb('logcat', '-c');
   ws.close();
   sh('input keyevent 223'); await sleep(1);
-  sh('dumpsys battery unplug'); console.log('doze:', sh('dumpsys deviceidle force-idle').trim());
+  sh('dumpsys battery unplug'); console.log('절전 요청 결과:', sh('dumpsys deviceidle force-idle').trim());
   assert.match(sh('dumpsys power'), /mWakefulness=(Asleep|Dozing)/);
   await until(() => fired().some((l) => l.includes('kind=work-end') && l.includes('visible=false')), '데드행 종료 알림', 45);
   assert.match(sh('dumpsys notification --noredact'), new RegExp(`pkg=${PKG}[\\s\\S]*1세트 끝`));
-  ok('화면 잠금·절전 중 데드행 종료 알림');
+  ok('화면 잠금 중 데드행 종료 알림');
   await until(() => fired().some((l) => l.includes('kind=rest-end') && l.includes('visible=false')), '휴식 종료 알림', 80);
   const note = sh('dumpsys notification --noredact');
   assert.match(note, /2\/5세트 시작/);
   assert.match(note, /mId='start_sound_vibrate'[^\n]*mImportance=4/);
   for (const l of fired()) { console.log('  ', l.trim()); assert.ok(Number(l.match(/delayMs=(-?\d+)/)[1]) < 2000, l); }
-  ok('화면 잠금·절전 중 휴식 종료(세트 시작) 알림, 지연 2초 미만');
+  ok('화면 잠금 중 휴식 종료(세트 시작) 알림, 지연 2초 미만');
   const audio = sh('dumpsys audio').split('\n').filter((l) => /tone|USAGE_ALARM/.test(l)).slice(-4);
   console.log('  audio:', audio.join('\n         '));
   console.log('  vibrator:', sh('dumpsys vibrator_manager || dumpsys vibrator').split('\n').filter((l) => l.includes(PKG)).slice(-2).join('\n         ') || '기록 없음');
