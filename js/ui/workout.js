@@ -4,6 +4,7 @@ import { PRIORITY } from '../data.js';
 import { act, onInput, ask, esc, num, fmt, clock, mins, dateKo, toast, openSheet, closeSheet, chips, evalChips, repsText, goalText, loadHint, logText, logFull, field, check, alertUser, $ } from './common.js';
 import { RATINGS } from './home.js';
 import { go, render } from '../app.js';
+import { isNative, native } from '../native.js';
 
 const S = () => state.active;
 const PHASE = { warmup: '워밍업', hang: '데드행', prep: '준비 세트', main: '메인 운동', core: '코어·복근' };
@@ -191,8 +192,9 @@ export function tick(visible) {
   const s = S();
   if (!s || s.stage !== 'run' || s.pausedAt != null) return;
   const now = Date.now();
-  if (L.settle(s, now).length) {
-    alertUser();
+  const events = L.settle(s, now);
+  if (events.length) {
+    alertUser(events.at(-1));
     saveActive();
     if (visible) { render(); }
     return;
@@ -200,7 +202,7 @@ export function tick(visible) {
   if (!visible) return;
   const m = L.mainMs(s, now), level = L.noticeLevel(m);
   if (level !== lastLevel) { lastLevel = level; if (level > s.noticeAck) return void render(); }
-  const set = (q, v) => { const el = $(q); if (el) el.textContent = v; };
+  const set = (q, v) => { const el = $(q); if (el && el.textContent !== v) el.textContent = v; };
   set('#elapsed', clock(m));
   if (s.restOverAt != null) set('#over', '+' + clock(now - s.restOverAt));
   if (s.timer) { const r = L.remaining(s.timer, now); set('#left', clock(r)); $('#ring')?.style.setProperty('--p', s.timer.duration ? r / s.timer.duration : 0); }
@@ -229,7 +231,7 @@ act({
     saveKey('settings');
     commit();
   },
-  wStart: () => { const now = Date.now(), s = S(); s.startedAt = now; s.date = L.localDate(now); if (!L.goNext(s, now)) L.toFinish(s, now); commit(); scrollTo(0, 0); },
+  wStart: () => { if (isNative) native('askNotifications').catch(() => {}); const now = Date.now(), s = S(); s.startedAt = now; s.date = L.localDate(now); if (!L.goNext(s, now)) L.toFinish(s, now); commit(); scrollTo(0, 0); },
   wWarmDone: () => { L.completeStep(S(), Date.now()); commit(); scrollTo(0, 0); },
   wPrepDone: () => { L.completeStep(S(), Date.now()); commit(); scrollTo(0, 0); },
   wStretch: (el) => { L.current(S()).eval = el.dataset.v; commit(); },

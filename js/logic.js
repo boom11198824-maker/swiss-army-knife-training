@@ -246,6 +246,19 @@ export function settle(s, now) {
   return events;
 }
 
+/** 지금부터 사용자가 아무것도 누르지 않을 때 울려야 할 알림 목록. 휴대폰이 잠겨도 울리도록 미리 예약하는 데 쓴다. */
+export function upcoming(s) {
+  const c = clone(s), out = [];
+  while (c.stage === 'run' && c.timer && c.timer.pausedAt == null) {
+    const at = c.timer.endsAt, before = current(c), warm = before.phase === 'warmup';
+    const [kind] = settle(c, at);
+    const st = c.steps[c.cursor], n = before.logs.length;
+    const title = kind === 'rest-end' ? `${n + 1}/${before.sets}세트 시작` : kind === 'side-end' ? '왼쪽 끝 · 오른쪽 준비' : warm ? '워밍업 종목 완료' : c.timer ? `${n}세트 끝 · 휴식 ${before.ex.rest}초` : '종목 완료';
+    out.push({ at, kind, tone: kind === 'rest-end' ? 'start' : 'end', title, body: warm && st !== before ? `다음: ${st.ex.name}` : before.ex.name });
+  }
+  return out;
+}
+
 export function pauseSession(s, now) {
   if (s.pausedAt != null) return;
   s.pausedAt = now;

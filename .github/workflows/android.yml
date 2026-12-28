@@ -1,0 +1,77 @@
+name: Android APK
+on:
+  push:
+    branches: [main, feat/android-apk]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm test
+      - run: npm run android
+      - name: Build signed APKs
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/key.p12
+          RUN: ${{ github.run_number }}
+        run: |
+          set -e
+          echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+          mkdir -p out && cd android && chmod +x gradlew
+          CFG=app/src/main/assets/capacitor.config.json
+          APK=app/build/outputs/apk/release/app-release.apk
+          # 검증용 이전 버전: 화면을 자동 조작할 수 있게 웹 디버깅만 켠다.
+          cp $CFG /tmp/cfg.json
+          jq '.android.webContentsDebuggingEnabled=true' /tmp/cfg.json > $CFG
+          VERSION_CODE=$((RUN*10)) ./gradlew --no-daemon -q assembleRelease
+          cp $APK ../out/test-old.apk
+          # 실제 설치용
+          cp /tmp/cfg.json $CFG
+          VERSION_CODE=$((RUN*10+1)) ./gradlew --no-daemon -q assembleRelease
+          cp $APK ../out/army-knife.apk
+          cd ../out
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in *.apk; do echo "== $f"; $BT/apksigner verify --print-certs $f | grep SHA-256; $BT/aapt2 dump badging $f | grep -E "^package|dkVersion|uses-permission"; done
+          rm -f "$KEYSTORE_FILE"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out/, retention-days: 14 }
+
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { api: [34, 36] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node scripts/verify-android.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'verify-${{ matrix.api }}', path: verify/, retention-days: 14 }

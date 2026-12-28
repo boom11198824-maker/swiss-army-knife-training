@@ -1,0 +1,14 @@
+{
+  "appId": "com.swissarmyknife.training",
+  "appName": "ARMY KNIFE",
+  "webDir": "www",
+  "backgroundColor": "#121314",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

@@ -5,7 +5,9 @@ import { workout, tick } from './ui/workout.js';
 import { program } from './ui/program.js';
 import { records, record } from './ui/records.js';
 import { body } from './ui/body.js';
-import { settings } from './ui/settings.js';
+import { settings, refreshStatus } from './ui/settings.js';
+
+import { isNative, native, syncAlarms } from './native.js';
 
 const VIEWS = { home, workout, program, records, record, body, settings };
 const NAV = [['home', '홈'], ['program', '프로그램'], ['records', '운동 기록'], ['body', '인바디'], ['settings', '설정']];
@@ -22,27 +24,30 @@ export function render() {
   const tab = v === 'record' ? 'records' : v;
   $('#nav').innerHTML = NAV.map(([k, n]) => `<button data-act="go" data-to="${k}"${k === tab ? ' aria-current="page"' : ''}>${n}</button>`).join('');
   updateWakeLock();
+  syncAlarms(state.active, state.settings);
 }
 act({ go: (el) => go(el.dataset.to) });
 
 /* 운동 중 화면 켜두기: 화면이 다시 보일 때마다 새로 요청해야 한다. */
-let lock = null, asking = false;
+let lock = null, asking = false, awake = false;
 async function updateWakeLock() {
   const want = state.settings.wakeLock && route()[0] === 'workout' && state.active?.stage === 'run' && state.active.pausedAt == null && document.visibilityState === 'visible';
+  if (isNative) { if (want !== awake) { awake = want; native('keepAwake', { on: !!want }).catch(() => {}); } return; }
   if (!want) { lock?.release().catch(() => {}); lock = null; return; }
   if ((lock && !lock.released) || asking || !navigator.wakeLock) return;
   asking = true;
   try { lock = await navigator.wakeLock.request('screen'); } catch { lock = null; } finally { asking = false; }
 }
 
-const beat = () => tick(route()[0] === 'workout');
+const beat = () => { tick(route()[0] === 'workout'); syncAlarms(state.active, state.settings); };
 async function start() {
   onSaveError((e) => toast(`저장에 실패했습니다. 저장 공간을 확인하세요. (${e?.name || '오류'})`));
   bindEvents();
   await load();
   addEventListener('hashchange', () => { closeSheet(); render(); scrollTo(0, 0); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { beat(); updateWakeLock(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { beat(); updateWakeLock(); if (isNative) refreshStatus().then(() => { if (route()[0] === 'settings') render(); }); } });
   document.addEventListener('pointerdown', unlockAudio);
+  if (isNative) await refreshStatus();
   render();
   beat();
   setInterval(beat, 250);

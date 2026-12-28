@@ -231,3 +231,24 @@ test('본운동 예상시간', () => {
     assert.ok(m > 55 && m <= 90);
   }
 });
+
+test('잠금 중 알림 예약: 데드행 종료와 이어지는 휴식 종료를 미리 계산', () => {
+  const s = fresh();
+  toPhase(s, 'hang', T0);
+  L.startWork(s, T0);
+  const snap = JSON.stringify(s);
+  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.title]), [['work-end', 30, '1세트 끝 · 휴식 60초'], ['rest-end', 90, '2/5세트 시작']]);
+  assert.equal(JSON.stringify(s), snap);
+  L.pauseTimer(s, T0 + sec(5));
+  assert.deepEqual(L.upcoming(s), []);
+});
+
+test('잠금 중 알림 예약: 웨이트 휴식과 편측 시간 종목', () => {
+  const s = fresh();
+  toPhase(s, 'main', T0);
+  L.completeSet(s, { weight: 60, reps: 3 }, T0);
+  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.tone]), [['rest-end', 90, 'start']]);
+  L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'copenhagen'), T0);
+  L.startWork(s, T0);
+  assert.deepEqual(L.upcoming(s).map((e) => e.kind), ['side-end']);
+});

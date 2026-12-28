@@ -1,6 +1,7 @@
 import { state } from '../store.js';
 import { EVAL_CHOICES } from '../data.js';
 import { evalText } from '../logic.js';
+import { isNative } from '../native.js';
 
 export const $ = (q, root = document) => root.querySelector(q);
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -91,15 +92,18 @@ let audio;
 export function unlockAudio() {
   try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { /* 소리를 지원하지 않는 브라우저 */ }
 }
-export function alertUser() {
-  if (state.settings.vibrate) navigator.vibrate?.([300, 120, 300]);
+/** kind: 'rest-end'는 세트 시작음(세 번), 나머지는 종료음(한 번) */
+export function alertUser(kind = 'rest-end') {
+  if (isNative && document.hidden) return; // 화면이 꺼져 있으면 시스템 알람이 대신 울린다.
+  const start = kind === 'rest-end';
+  if (state.settings.vibrate) navigator.vibrate?.(start ? [300, 120, 300, 120, 300] : [600]);
   if (!state.settings.sound || audio?.state !== 'running') return;
-  [0, 0.25, 0.5].forEach((d) => {
+  for (const [f, d, len] of start ? [[988, 0, 0.18], [988, 0.28, 0.18], [1319, 0.56, 0.45]] : [[587, 0, 0.8]]) {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
-    o.frequency.value = 880;
+    o.frequency.value = f;
     g.gain.setValueAtTime(0.5, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
     o.connect(g).connect(audio.destination);
-    o.start(t); o.stop(t + 0.2);
-  });
+    o.start(t); o.stop(t + len);
+  }
 }
