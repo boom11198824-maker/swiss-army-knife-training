@@ -50,10 +50,10 @@ jobs:
   verify:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { api: [34, 36] }
+      matrix: { api: [33, 34, 35, 36] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

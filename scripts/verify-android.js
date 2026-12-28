@@ -4,12 +4,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const PKG = 'com.swissarmyknife.training';
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 5e7 });
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 5e7, timeout: 60000 });
 const sh = (c) => adb('shell', c);
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const ok = (m) => console.log('PASS', m);
 mkdirSync('verify', { recursive: true });
-const shot = (n) => writeFileSync(`verify/${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
+const shot = (n) => writeFileSync(`verify/${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7, timeout: 30000 }));
 async function until(fn, what, sec = 30) {
   let last;
   for (const end = Date.now() + sec * 1000; Date.now() < end; await sleep(0.5)) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } }
@@ -40,6 +40,9 @@ const uiTap = (re) => { sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1'); co
 
 async function main() {
   console.log('Android', sh('getprop ro.build.version.release').trim());
+  // 대조 시험: 앱 없이 화면을 껐다 켠다. 여기서 실패하면 앱이 아니라 에뮬레이터 문제다.
+  sh('input keyevent 223'); await sleep(8); sh('input keyevent 224'); await sleep(2); sh('wm dismiss-keyguard');
+  ok('대조: 앱 설치 전 화면 끄기·켜기');
   adb('install', 'out/test-old.apk');
   sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
   sh('cmd connectivity airplane-mode enable');
@@ -81,6 +84,7 @@ async function main() {
   sh('dumpsys deviceidle unforce'); sh('dumpsys battery reset');
   sh('wm dismiss-keyguard'); await sleep(1);
   sh(`am start -W -n ${PKG}/.MainActivity`);
+  await sleep(2); shot('4-resumed-2s');
   await connect();
   const t = await until(async () => { const x = await text(); return x.includes('2세트를 시작하세요') && x; }, '잠금 해제 후 복원');
   assert.match(t, /30초/);
