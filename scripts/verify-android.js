@@ -40,18 +40,22 @@ const uiTap = (re) => { sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1'); co
 
 async function main() {
   console.log('Android', sh('getprop ro.build.version.release').trim());
-  // 대조 시험: 앱 없이 화면을 껐다 켠다. 여기서 실패하면 앱이 아니라 에뮬레이터 문제다.
-  sh('input keyevent 223'); await sleep(8); sh('input keyevent 224'); await sleep(2); sh('wm dismiss-keyguard');
-  ok('대조: 앱 설치 전 화면 끄기·켜기');
+  // 대조 시험: 어느 조건에서 화면 끄기가 실패하는지 단계별로 가린다.
+  const offOn = async (name) => { console.log('TRY ', name); sh('input keyevent 223'); await sleep(8); sh('input keyevent 224'); await sleep(2); sh('wm dismiss-keyguard'); await sleep(1); ok(name); };
+  await offOn('대조 A: 앱 설치 전 화면 끄기');
+  sh('cmd connectivity airplane-mode enable');
+  await offOn('대조 B: 비행기 모드 + 화면 끄기');
+  sh('am start -W -a android.settings.SETTINGS');
+  await offOn('대조 C: 다른 앱(설정)을 연 채 화면 끄기');
   adb('install', 'out/test-old.apk');
   sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
-  sh('cmd connectivity airplane-mode enable');
   sh('locksettings set-disabled false || true');
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await connect();
   await until(async () => (await text()).includes('LEG A'), 'home');
   await sleep(2); shot('1-home');
   ok('비행기 모드에서 설치·실행');
+  ws.close(); await offOn('앱 홈 화면을 연 채 화면 끄기'); await connect();
   const perms = sh(`dumpsys package ${PKG}`);
   assert.ok(!perms.includes('android.permission.INTERNET'));
   ok('인터넷 권한 없음');
@@ -116,7 +120,8 @@ async function main() {
   await click('exportJson').catch(() => {});
   await until(() => uiTap(/text="(SAVE|Save|저장)"/), 'save button', 30);
   const file = await until(() => sh('ls /sdcard/Download/ /sdcard/Documents/ 2>/dev/null | grep swiss-army-knife || true').trim(), 'backup file', 15);
-  const backup = JSON.parse(sh(`cat /sdcard/Download/${file} 2>/dev/null || cat /sdcard/Documents/${file}`));
+  // 파일이 먼저 생기고 내용이 뒤이어 써지므로 온전한 JSON이 될 때까지 읽는다.
+  const backup = await until(() => JSON.parse(sh(`cat /sdcard/Download/${file} 2>/dev/null || cat /sdcard/Documents/${file}`)), 'backup content', 15);
   assert.equal(backup.sessions.length, 1);
   assert.equal(backup.cycle.dayNo, 2);
   ok(`JSON 백업 파일 저장 (${file})`);

@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { api: [33, 34, 35, 36] }
+      matrix: { api: [33, 34, 35, 36], gpu: [swiftshader_indirect, swangle_indirect] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,8 +70,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           script: node scripts/verify-android.js
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'verify-${{ matrix.api }}', path: verify/, retention-days: 14 }
+        with: { name: 'verify-${{ matrix.api }}-${{ matrix.gpu }}', path: verify/, retention-days: 14 }
