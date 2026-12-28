@@ -76,6 +76,9 @@ async function main() {
   assert.match(sh('dumpsys notification --noredact'), new RegExp(`pkg=${PKG}[\\s\\S]*1세트 끝`));
   ok('화면 잠금 중 데드행 종료 알림');
   await until(() => fired().some((l) => l.includes('kind=rest-end') && l.includes('visible=false')), '휴식 종료 알림', 80);
+  const tones = fired().map((l) => l.match(/tone=(\w+)/)[1]);
+  assert.deepEqual(tones, ['end', 'lead10', 'lead5', 'start']);
+  ok('화면 잠금 중 10초 전·5초 전 예고 알림');
   const note = sh('dumpsys notification --noredact');
   assert.match(note, /2\/5세트 시작/);
   assert.match(note, /mId='start_sound_vibrate'[^\n]*mImportance=4/);

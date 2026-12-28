@@ -1,5 +1,5 @@
 // IndexedDB 저장소. 메모리의 state를 고친 뒤 save*로 기록한다.
-import { defaultProgram, defaultCycle, defaultSettings } from './data.js';
+import { defaultProgram, defaultCycle, defaultSettings, upgradeProgram } from './data.js';
 import { makeBackup, sorted } from './logic.js';
 
 const DB = 'swiss-army-knife';
@@ -40,7 +40,7 @@ const get = (store, method, arg) => new Promise((res, rej) => {
 export async function load() {
   db = await open();
   const [program, cycle, settings, active] = await Promise.all(KEYS.map((k) => get('kv', 'get', k)));
-  state.program = program || defaultProgram();
+  state.program = program ? upgradeProgram(program) : defaultProgram();
   state.cycle = cycle || defaultCycle();
   state.settings = { ...defaultSettings(), ...settings };
   state.active = active || null;
@@ -74,7 +74,7 @@ export async function deleteBody(id) {
 
 export const exportData = (now) => makeBackup(state, now);
 export async function importData(d) {
-  const next = { program: d.program, cycle: d.cycle, settings: { ...defaultSettings(), ...d.settings }, active: d.active || null };
+  const next = { program: upgradeProgram(d.program), cycle: d.cycle, settings: { ...defaultSettings(), ...d.settings }, active: d.active || null };
   await tx((s) => {
     for (const st of Object.values(s)) st.clear();
     for (const k of KEYS) s.kv.put(next[k], k);

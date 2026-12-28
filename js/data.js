@@ -26,6 +26,32 @@ const BASE = {
   evalType: 'none', rest: 0, tempo: '', load: 'none', dbCount: 2, unilateral: false,
   targetWeight: null, fixedWeight: false, autoProgress: false, priority: 'assist', purpose: '', cue: '', alts: [],
 };
+/** 종목별 템포 안내. 프로그램 편집에서 바꿀 수 있다. */
+const T = {
+  boom: '폭발적으로 올리고 · 내릴 때는 통제', power: '천천히 2~3초 내리고 · 힘차게 올리기', pull: '힘차게 당기고 · 천천히 2~3초 되돌리기',
+  slow: '1~2초 올리고 · 천천히 3초 내리기', core: '천천히 · 반동 없이', hold: '움직이지 않고 버티기 · 호흡 계속',
+};
+const TEMPO = {
+  'speed-trapbar': T.boom, trapbar: '1~2초 내리고 · 힘차게 올리기', bulgarian: T.power, 'lateral-lunge': '천천히 2초 앉고 · 힘차게 밀어 돌아오기', nordic: '하강 3~5초',
+  'leg-curl': T.slow, 'calf-raise': '위에서 1초 멈추고 · 천천히 3초 내리기', tibialis: '끝까지 당겨 1초 멈추고 · 천천히 내리기', copenhagen: T.hold, 'reverse-crunch': T.core,
+  bench: T.power, 'incline-db': T.power, 'cable-fly': '1~2초 모으고 · 천천히 3초 벌리기', 'db-shoulder': T.power, 'lateral-raise': T.slow, pushdown: '힘차게 펴고 · 천천히 2~3초 되돌리기', 'oh-triceps': '힘차게 펴고 · 천천히 3초 늘리기',
+  pallof: '천천히 밀고 · 2초 버티기', 'cable-crunch': T.core, 'assisted-pullup': '힘차게 당기고 · 천천히 3초 내려오기', 'conv-deadlift': '상승 3초 / 하강 3초', 'chest-row': T.pull, 'cable-row': T.pull, 'lat-pulldown': T.pull,
+  'reverse-pec': '1~2초 벌리고 · 천천히 3초 되돌리기', 'hammer-curl': T.slow, 'side-plank': T.hold, 'hanging-knee-raise': T.core,
+  'back-squat': T.power, rdl: '천천히 3초 내리고 · 힘차게 올리기', 'leg-press': T.power, 'db-lunge': T.power, 'leg-extension': '1~2초 펴서 멈추고 · 천천히 3초 내리기', 'hip-adduction': '1~2초 모으고 · 천천히 3초 벌리기', 'dead-bug': '천천히 뻗고 · 천천히 돌아오기',
+  ohp: '힘차게 밀고 · 천천히 2~3초 내리기', 'seated-db-shoulder': T.power, 'chest-press': T.power, 'one-arm-row': T.pull, 'straight-arm': T.pull, 'face-pull': '당겨서 1초 멈추고 · 천천히 되돌리기', 'db-curl': T.slow, 'ab-rollout': '천천히 3초 나가고 · 통제하며 돌아오기',
+};
+/** 기본 워밍업 세트 수: 그날의 첫 중량 종목. 트랩바는 스피드 세트로 이미 몸이 풀려 1세트만 둔다. */
+const WARM_SETS = { 'speed-trapbar': 2, trapbar: 1, bench: 3, 'conv-deadlift': 2, 'back-squat': 3, ohp: 3 };
+export const PROGRAM_V = 2;
+export const GAP = 120;
+/** 예전 버전에서 고친 프로그램에 새 항목만 채운다. 사용자가 바꾼 값은 건드리지 않는다. */
+export function upgradeProgram(p) {
+  if (p.v >= PROGRAM_V) return p;
+  for (const d of Object.values(p.days)) for (const e of d.items) { e.tempo ||= TEMPO[e.id] || ''; e.warmSets ??= WARM_SETS[e.id] || 0; }
+  p.gap ??= GAP;
+  p.v = PROGRAM_V;
+  return p;
+}
 export const blankExercise = (o) => ({ ...BASE, alts: [], ...o });
 
 const range = (v) => (Array.isArray(v) ? { repMin: v[0], repMax: v[1] } : { repMin: v, repMax: v });
@@ -45,7 +71,7 @@ const TRUNK = { priority: 'trunk', purpose: '코어 안정성' };
 const UNI = { unilateral: true };
 
 const assistedPullup = () => skill('assisted-pullup', '발 보조 풀업', 'Foot-Assisted Pull-up', 4, 8, '자세 교정', 90, 'none', '발을 바닥에 대고 필요한 만큼만 보조합니다. 어깨를 먼저 내린 뒤 당기세요.', { priority: 'key' });
-const formDeadlift = () => skill('conv-deadlift', '컨벤셔널 데드리프트', 'Conventional Deadlift', 3, 6, '60kg 고정', 120, 'barbell', '3초 올리고 3초 내립니다. 허리 중립과 바의 수직 경로를 유지하세요.', { priority: 'key', targetWeight: 60, fixedWeight: true, tempo: '상승 3초 / 하강 3초' });
+const formDeadlift = () => skill('conv-deadlift', '컨벤셔널 데드리프트', 'Conventional Deadlift', 3, 6, '60kg 고정', 120, 'barbell', '3초 올리고 3초 내립니다. 허리 중립과 바의 수직 경로를 유지하세요.', { priority: 'key', targetWeight: 60, fixedWeight: true });
 const pallof = () => skill('pallof', '팔로프 프레스', 'Pallof Press', 2, 10, '자세 유지', 45, 'machine', '몸통이 케이블 쪽으로 돌아가지 않게 버팁니다.', { ...TRUNK, ...UNI });
 const cableCrunch = () => lift('cable-crunch', '케이블 크런치', 'Cable Crunch', 3, [12, 15], 2, 60, 'machine', '엉덩이는 고정하고 갈비뼈를 골반 쪽으로 말아 내립니다.', TRUNK);
 const kneeRaise = () => skill('hanging-knee-raise', '행잉 니 레이즈', 'Hanging Knee Raise', 2, [10, 15], '자세 유지', 60, 'none', '반동 없이 골반을 말아 올립니다.', TRUNK);
@@ -60,7 +86,7 @@ const wt = (id, name, seconds) => blankExercise({ id, name, sets: 1, seconds, ev
 const hamstring = (sets) => w('active-hamstring', 'Active Hamstring Stretch', sets, 10, { ...UNI, evalType: 'stretch', cue: '반동 없이 통증이 없는 범위까지만 움직입니다.' });
 
 export function defaultProgram() {
-  return {
+  return upgradeProgram({
     hang: { sets: 5, seconds: 30, rest: 60 },
     warmups: {
       LEG: [
@@ -85,7 +111,7 @@ export function defaultProgram() {
         lift('trapbar', '트랩바 데드리프트', 'Trap Bar Deadlift', 3, 5, 3, 180, 'barbell', '발 전체로 바닥을 밀고 허리 중립을 유지합니다.', KEY),
         lift('bulgarian', '불가리안 스플릿 스쿼트', 'Bulgarian Split Squat', 3, 8, [2, 3], 120, 'dumbbell', '앞발 전체로 밀고 골반을 수평으로 유지합니다.', { ...UNI, priority: 'key', purpose: '편측 근력' }),
         lift('lateral-lunge', '덤벨 레터럴 런지', 'Dumbbell Lateral Lunge', 3, 8, 3, 90, 'dumbbell', '엉덩이를 뒤로 빼며 앉고 디딘 발로 밀어 돌아옵니다.', { ...UNI, purpose: '측면 움직임' }),
-        skill('nordic', '노르딕 햄스트링 컬', 'Nordic Hamstring Curl', 2, [4, 6], '자세 유지, 보조 허용', 120, 'none', '3~5초 동안 내려가고 손으로 밀어 올라옵니다. 자세가 무너지면 세트를 끝내세요.', { tempo: '하강 3~5초', purpose: '감속 능력' }),
+        skill('nordic', '노르딕 햄스트링 컬', 'Nordic Hamstring Curl', 2, [4, 6], '자세 유지, 보조 허용', 120, 'none', '3~5초 동안 내려가고 손으로 밀어 올라옵니다. 자세가 무너지면 세트를 끝내세요.', { purpose: '감속 능력' }),
         lift('leg-curl', '시티드 레그 컬', 'Seated Leg Curl', 2, 12, 2, 90, 'machine', '엉덩이를 붙이고 천천히 되돌립니다.'),
         calf(12),
         skill('tibialis', '티비알리스 레이즈', 'Tibialis Raise', 2, 15, '맨몸', 45, 'none', '뒤꿈치를 고정하고 발끝을 끝까지 당깁니다.', { purpose: '하퇴 강화' }),
@@ -144,7 +170,7 @@ export function defaultProgram() {
         kneeRaise(),
       ]),
     },
-  };
+  });
 }
 
 export const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, mode: 'adapt', trapbar1rm: null, height: null, bestSmm: null, lastBackup: null });

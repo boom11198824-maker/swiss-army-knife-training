@@ -16,7 +16,7 @@ export function home() {
   const day = program.days[id];
   const next = L.nextTraining(cycle);
   const last = sessions.find((s) => s.type !== 'REST');
-  const est = day ? Math.round(L.estimateMs(L.buildSteps(program, id, settings.mode)) / L.MIN) : 0;
+  const est = day ? Math.round(L.estimateMs(L.buildSteps(program, id, settings.mode), undefined, program.gap) / L.MIN) : 0;
   const over = day && L.overruns(sessions, id);
   const rating = last && RATINGS.find(([v]) => v === String(last.rating))?.[1];
 

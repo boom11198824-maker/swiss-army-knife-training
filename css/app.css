@@ -61,6 +61,7 @@ small { font-size: .8rem; color: var(--muted); }
 .inputs { display: flex; flex-direction: column; gap: 10px; } .stepper > div { display: grid; grid-template-columns: 72px 1fr 72px; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
 .stepper button { min-height: 64px; border: 0; background: var(--raise); font-size: 1.8rem; } .stepper input { min-width: 0; width: 100%; border: 0; background: none; text-align: center; font-size: 2rem; font-weight: 700; } .stepper input::placeholder { font-size: 1.1rem; color: var(--muted); }
 .ring { --p: 1; width: min(62vw, 250px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(closest-side, var(--bg) 91%, transparent 92%), conic-gradient(var(--amber) calc(var(--p) * 360deg), var(--raise) 0); } .ring b { font-size: 4rem; line-height: 1; }
+.gap { display: flex; align-items: baseline; justify-content: space-between; } .gap b { font-size: 3.2rem; line-height: 1; color: var(--amber); }
 .next { width: 100%; padding: 12px 14px; background: var(--card); border-radius: 8px; display: flex; flex-direction: column; text-align: left; } .next b { font-size: 1.15rem; }
 .dock { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 calc(8px + var(--safe)); display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
 .center { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; text-align: center; }

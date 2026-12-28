@@ -20,13 +20,13 @@ public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         boolean visible = MainActivity.visible;
-        Log.i("ArmyKnife", "fired kind=" + intent.getStringExtra("kind") + " delayMs=" + (System.currentTimeMillis() - intent.getLongExtra("at", 0)) + " visible=" + visible);
+        Log.i("ArmyKnife", "fired kind=" + intent.getStringExtra("kind") + " tone=" + intent.getStringExtra("tone") + " delayMs=" + (System.currentTimeMillis() - intent.getLongExtra("at", 0)) + " visible=" + visible);
         if (visible) return;
         boolean sound = intent.getBooleanExtra("sound", true);
         boolean vibrate = intent.getBooleanExtra("vibrate", true);
-        boolean start = "start".equals(intent.getStringExtra("tone"));
+        String tone = intent.getStringExtra("tone");
         PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new NotificationCompat.Builder(context, channel(context, start, sound, vibrate))
+        Notification n = new NotificationCompat.Builder(context, channel(context, tone == null ? "end" : tone, sound, vibrate))
             .setSmallIcon(R.drawable.ic_barbell)
             .setContentTitle(intent.getStringExtra("title"))
             .setContentText(intent.getStringExtra("body"))
@@ -42,16 +42,25 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
 
     /** 채널의 소리·진동은 만든 뒤 바꿀 수 없어 조합별로 채널을 둔다. */
-    private static String channel(Context c, boolean start, boolean sound, boolean vibrate) {
-        String id = (start ? "start" : "end") + (sound ? "_sound" : "") + (vibrate ? "_vibrate" : "");
-        String name = (start ? "세트 시작" : "수행시간 종료") + (sound ? " · 소리" : "") + (vibrate ? " · 진동" : "");
+    private static String channel(Context c, String tone, boolean sound, boolean vibrate) {
+        String label;
+        int raw;
+        long[] pattern;
+        switch (tone) {
+            case "start": label = "세트 시작"; raw = R.raw.tone_start; pattern = new long[] { 0, 300, 120, 300, 120, 300 }; break;
+            case "lead10": label = "시작 10초 전"; raw = R.raw.tone_lead10; pattern = new long[] { 0, 120 }; break;
+            case "lead5": label = "시작 5초 전"; raw = R.raw.tone_lead5; pattern = new long[] { 0, 120, 100, 120 }; break;
+            default: tone = "end"; label = "수행시간 종료"; raw = R.raw.tone_end; pattern = new long[] { 0, 600 };
+        }
+        String id = tone + (sound ? "_sound" : "") + (vibrate ? "_vibrate" : "");
+        String name = label + (sound ? " · 소리" : "") + (vibrate ? " · 진동" : "");
         NotificationChannel ch = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
         if (sound) {
-            Uri uri = Uri.parse("android.resource://" + c.getPackageName() + "/" + (start ? R.raw.tone_start : R.raw.tone_end));
+            Uri uri = Uri.parse("android.resource://" + c.getPackageName() + "/" + raw);
             ch.setSound(uri, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         } else ch.setSound(null, null);
         ch.enableVibration(vibrate);
-        if (vibrate) ch.setVibrationPattern(start ? new long[] { 0, 300, 120, 300, 120, 300 } : new long[] { 0, 600 });
+        if (vibrate) ch.setVibrationPattern(pattern);
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
         return id;

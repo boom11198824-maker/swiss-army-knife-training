@@ -7,7 +7,7 @@ import { go, render } from '../app.js';
 import { isNative, native } from '../native.js';
 
 const S = () => state.active;
-const PHASE = { warmup: '워밍업', hang: '데드행', prep: '준비 세트', main: '메인 운동', core: '코어·복근' };
+const PHASE = { warmup: '워밍업', hang: '데드행', prep: '워밍업 세트', main: '메인 운동', core: '코어·복근' };
 /** 상태를 바꾸고 즉시 저장한 뒤 다시 그린다. */
 const commit = () => { saveActive(); render(); };
 const isEmptyWeight = (ex, w) => ex.load !== 'none' && w == null;
@@ -15,9 +15,17 @@ let weightWarned = null;
 
 function draft() {
   const s = S(), st = L.current(s);
-  s.draft ||= L.makeDraft(st, L.lastRecord(state.sessions, s.dayId, st.ex.id));
+  s.draft ||= L.makeDraft(st, L.lastRecord(state.sessions, s.dayId, st.ex.id), L.workWeight(s, st.ex));
   return s.draft;
 }
+/** 워밍업 세트의 기준이 되는 오늘 본세트 중량. 처음 열 때 지난 기록이나 목표에서 가져온다. */
+function prepWork(s, st) {
+  const main = s.steps.find((x) => x.phase !== 'prep' && x.ex.id === st.forId);
+  if (st.work === undefined) st.work = main ? L.makeDraft({ ex: main.ex, logs: [] }, L.lastRecord(state.sessions, s.dayId, st.forId)).weight : null;
+  return st.work;
+}
+const warmText = (st, k) => { const t = L.warmTarget(st, k); return `${t.weight == null ? `${t.pct}%` : `${fmt(t.weight)}kg`} × ${t.reps}회`; };
+const tempoLine = (ex) => (ex.tempo ? `<p class="tempo">템포 · ${esc(ex.tempo)}</p>` : '');
 
 /* ---------- 화면 ---------- */
 export function workout() {
@@ -61,7 +69,7 @@ function head(s) {
     ${level > s.noticeAck ? notice(s, level) : ''}`;
 }
 function notice(s, level) {
-  const left = Math.round(L.estimateMs(s.steps) / L.MIN), core = Math.round(L.estimateMs(s.steps, ['core']) / L.MIN);
+  const left = Math.round(L.estimateMs(s.steps, undefined, s.gap) / L.MIN), core = Math.round(L.estimateMs(s.steps, ['core'], s.gap) / L.MIN);
   const text = {
     70: `70분이 지났습니다. 남은 운동은 약 ${left}분입니다.`,
     80: `80분이 지났습니다. 마무리를 준비하세요. 코어·복근에 약 ${core}분이 필요합니다.`,
@@ -79,7 +87,7 @@ function lastLine(s, st) {
 }
 const setChips = (st, i) => `<div class="sets">${Array.from({ length: st.sets }, (_, k) => (st.logs[k]
   ? `<button class="set done" data-act="wEditLog" data-s="${i}" data-l="${k}"><small>${k + 1}세트</small>${esc(logText(st.ex, st.logs[k]))}</button>`
-  : `<span class="set${k === st.logs.length ? ' now' : ''}"><small>${k + 1}세트</small>–</span>`)).join('')}</div>`;
+  : `<span class="set${k === st.logs.length ? ' now' : ''}"><small>${k + 1}세트</small>${st.forId ? warmText(st, k) : '–'}</span>`)).join('')}</div>`;
 
 /** 방금 끝낸 세트 평가. 휴식이 이미 시작된 상태에서 입력한다. */
 function rateLast(st, i) {
@@ -95,6 +103,7 @@ function rateLast(st, i) {
 function setView(s) {
   const st = L.current(s), { ex } = st, i = s.cursor;
   if (st.phase === 'warmup') return warmView(s, st);
+  if (st.forId) return prepView(s, st, i);
   if (st.phase === 'prep') return `${head(s)}<section class="exercise"><p class="kicker">${esc(ex.note)}</p><h1>메인 리프트 준비 세트</h1>
     <p>가벼운 중량부터 본세트 중량까지 단계적으로 올리세요. 본운동 시간에는 포함되지 않습니다.</p>
     ${lastLine(s, s.steps.find((x) => x.ex.name === ex.note && x.phase !== 'prep') || st)}</section>
@@ -109,7 +118,7 @@ function setView(s) {
     ${over ? `<p class="go">휴식 종료 <span id="over" class="num">+${clock(Date.now() - s.restOverAt)}</span> · ${n}세트를 시작하세요</p>` : ''}
     <h1>${esc(ex.name)}</h1>${ex.en ? `<p class="muted">${esc(ex.en)}</p>` : ''}
     <div class="goal"><div><small>세트</small><b class="num">${n}<i>/${st.sets}</i></b></div><div><small>목표</small><b>${repsText(ex)}</b></div><div><small>${ex.evalType === 'rir' ? '강도' : '기준'}</small><b class="${goalText(ex).length > 8 ? 'long' : ''}">${esc(goalText(ex)) || '–'}</b></div><div><small>휴식</small><b>${ex.rest}초</b></div></div>
-    ${ex.tempo ? `<p class="tempo">템포 ${esc(ex.tempo)}</p>` : ''}<p class="cue">${esc(ex.cue)}</p>
+    ${tempoLine(ex)}<p class="cue">${esc(ex.cue)}</p>
     ${timed ? '' : `<div class="inputs">${ex.load === 'none' ? '' : stepper('중량 kg', 'weight', d.weight, ex, loadHint(ex))}${stepper(ex.unilateral ? '횟수 (한쪽)' : '횟수', 'reps', d.reps, ex, '')}</div>`}
     ${setChips(st, i)}
     ${st.logs.length && st.logs[st.logs.length - 1].eval == null ? rateLast(st, i) : ''}
@@ -119,8 +128,25 @@ function setView(s) {
     ? `<button class="btn primary big" data-act="wWork">${ex.unilateral ? (s.side === 'L' ? '왼쪽 ' : '오른쪽 ') : ''}${ex.seconds}초 시작</button>`
     : '<button class="btn primary big" data-act="wDone">세트 완료</button>'}<button class="btn ghost" data-act="wMenu">더보기</button></div>`;
 }
+const warmBox = (st, i) => `<p class="huge">${warmText(st, st.logs.length)}</p><p class="muted">본세트 중량의 ${L.warmTarget(st, st.logs.length).pct}%${st.ex.unilateral ? ' · 횟수는 한쪽 기준' : ''}${st.work ? '' : ' · 아래에 중량을 넣으면 kg으로 계산합니다'}</p>${setChips(st, i)}`;
+function prepView(s, st, i) {
+  const { ex } = st, n = st.logs.length + 1, over = s.restOverAt != null;
+  prepWork(s, st);
+  return `${head(s)}<section class="exercise">
+    ${over ? `<p class="go">휴식 종료 <span id="over" class="num">+${clock(Date.now() - s.restOverAt)}</span> · 워밍업 ${n}세트를 시작하세요</p>` : ''}
+    <p class="kicker">워밍업 세트 ${n}/${st.sets}</p><h1>${esc(ex.note)}</h1>
+    <div id="warm" class="stack">${warmBox(st, i)}</div>${tempoLine(ex)}
+    <div class="inputs">${stepper('오늘 본세트 중량 kg', 'work', st.work, ex, loadHint(ex))}</div>
+    <p class="muted">힘들지 않게 몸만 푸는 세트입니다. 본운동 시간에는 포함되지 않습니다.</p></section>
+    <div class="dock"><button class="btn primary big" data-act="wPrepSet">워밍업 세트 완료</button><div class="pair"><button class="btn ghost" data-act="wSkip">바로 본세트로</button><button class="btn ghost" data-act="wMenu">더보기</button></div></div>`;
+}
+/** 중량 칸에서 입력하는 값이 저장되는 곳 */
+function setInput(k, v) {
+  const s = S(), st = L.current(s);
+  if (k === 'work') { st.work = v; $('#warm').innerHTML = warmBox(st, s.cursor); } else draft()[k] = v;
+}
 function stepper(label, k, v, ex, hint) {
-  const locked = k === 'weight' && ex.fixedWeight;
+  const locked = k !== 'reps' && ex.fixedWeight;
   const inc = k === 'reps' ? 1 : ex.load === 'dumbbell' ? 1 : 2.5;
   return `<div class="stepper"><small>${label}${hint ? ` · ${hint}` : ''}${locked ? ' · 고정' : ''}</small><div>
     <button data-act="wStep" data-k="${k}" data-d="${-inc}" aria-label="${label} 줄이기" ${locked ? 'disabled' : ''}>−</button>
@@ -145,14 +171,16 @@ const ring = (t) => {
   return `<div class="ring" id="ring" style="--p:${t.duration ? r / t.duration : 0}"><b id="left" class="num">${clock(r)}</b></div>`;
 };
 const timerPause = (t) => (t.pausedAt != null ? '<button class="btn" data-act="tResume">재개</button>' : '<button class="btn" data-act="tPause">일시정지</button>');
+const restKeys = (t) => `<div class="trio"><button class="btn" data-act="tAdj" data-d="-15000">−15초</button>${timerPause(t)}<button class="btn" data-act="tAdj" data-d="15000">+15초</button></div>`;
 
 function restView(s) {
   const st = L.current(s);
   const n = st.logs.length + 1;
-  return `${head(s)}<section class="exercise rest"><p class="kicker">휴식</p>${ring(s.timer)}
-    <div class="trio"><button class="btn" data-act="tAdj" data-d="-15000">−15초</button>${timerPause(s.timer)}<button class="btn" data-act="tAdj" data-d="15000">+15초</button></div>
+  if (st.forId) prepWork(s, st);
+  const what = st.forId ? warmText(st, st.logs.length) : `${st.ex.seconds || st.ex.load === 'none' ? '' : (draft().weight == null ? '중량 미설정' : fmt(draft().weight) + 'kg') + ' × '}${repsText(st.ex)}`;
+  return `${head(s)}<section class="exercise rest"><p class="kicker">휴식</p>${ring(s.timer)}${restKeys(s.timer)}
     ${rateLast(st, s.cursor)}
-    <div class="next"><small>다음 세트</small><b>${esc(st.ex.name)}</b><span>${n}/${st.sets}세트 · ${st.ex.seconds || st.ex.load === 'none' ? '' : (draft().weight == null ? '중량 미설정' : fmt(draft().weight) + 'kg') + ' × '}${repsText(st.ex)}</span></div>
+    <div class="next"><small>다음 세트</small><b>${esc(st.ex.name)}</b><span>${n}/${st.sets}세트 · ${what}</span>${tempoLine(st.ex)}</div>
     ${setChips(st, s.cursor)}</section>
     <div class="dock"><button class="btn big" data-act="tSkip">휴식 건너뛰기</button><button class="btn ghost" data-act="wMenu">더보기</button></div>`;
 }
@@ -165,19 +193,20 @@ function workView(s) {
 function betweenView(s) {
   const i = s.between.step, st = s.steps[i], n = L.nextPending(s), nx = s.steps[n];
   return `${head(s)}<section class="exercise"><p class="kicker">${st.status === 'skipped' ? '건너뜀' : '종목 완료'}</p><h1>${esc(st.ex.name)}</h1>
+    ${s.timer ? `<div class="gap"><small>종목 사이 휴식</small><b id="left" class="num">${clock(L.remaining(s.timer, Date.now()))}</b></div>${restKeys(s.timer)}` : s.restOverAt != null ? `<p class="go">휴식 종료 <span id="over" class="num">+${clock(Date.now() - s.restOverAt)}</span> · 다음 운동을 시작하세요</p>` : ''}
     ${st.logs.length ? setChips(st, i) + rateLast(st, i) : ''}
     ${st.logs.length && st.phase !== 'hang' ? `<div class="q"><span>종목 전체 평가 (선택)</span>${chips('wOverall', RATINGS, st.overall, `data-s="${i}"`)}</div>` : ''}
-    ${nx ? `<div class="next"><small>다음 · ${PHASE[nx.phase]}</small><b>${esc(nx.ex.name)}</b><span>${nx.phase === 'prep' ? esc(nx.ex.note) : `${nx.sets}세트 × ${repsText(nx.ex)}`}</span></div>` : '<div class="next"><b>모든 운동을 마쳤습니다</b></div>'}</section>
+    ${nx ? `<div class="next"><small>다음 · ${PHASE[nx.phase]}</small><b>${esc(nx.ex.name)}</b><span>${nx.phase === 'prep' ? `${nx.sets}세트` : `${nx.sets}세트 × ${repsText(nx.ex)}`}</span>${tempoLine(nx.ex)}</div>` : '<div class="next"><b>모든 운동을 마쳤습니다</b></div>'}</section>
     <div class="dock"><button class="btn primary big" data-act="${nx ? 'wNext' : 'wEnd'}">${nx ? '다음 운동' : '운동 평가로'}</button><button class="btn ghost" data-act="wMenu">더보기</button></div>`;
 }
 
 function finishView(s) {
-  const now = Date.now(), t = L.times(s, now), left = s.steps.filter((x) => x.status === 'pending');
+  const now = Date.now(), t = L.times(s, now), left = s.steps.filter((x) => x.status === 'pending' && x.phase !== 'prep');
   const next = L.dayIdOf(L.advance(state.cycle)).replace('_', ' ');
   const sets = s.steps.filter((x) => x.phase === 'main' || x.phase === 'core').reduce((a, x) => a + x.logs.length, 0);
   return `<header class="top"><b>${esc(s.name)} · 운동 평가</b></header>
   <section class="card"><div class="goal three"><div><small>본운동</small><b class="num">${mins(L.mainMs(s, now))}</b></div><div><small>예상</small><b class="num">${s.estMin}분</b></div><div><small>완료 세트</small><b class="num">${sets}</b></div></div>
-    <dl class="kv"><dt>워밍업</dt><dd>${mins(t.warmup)}</dd><dt>데드행</dt><dd>${mins(t.hang)}</dd><dt>준비 세트</dt><dd>${mins(t.prep)}</dd><dt>메인</dt><dd>${mins(t.main)}</dd><dt>코어·복근</dt><dd>${mins(t.core)}</dd><dt>타이머 휴식</dt><dd>${mins(L.restMs(s))}</dd></dl></section>
+    <dl class="kv"><dt>워밍업</dt><dd>${mins(t.warmup)}</dd><dt>데드행</dt><dd>${mins(t.hang)}</dd><dt>워밍업 세트</dt><dd>${mins(t.prep)}</dd><dt>메인</dt><dd>${mins(t.main)}</dd><dt>코어·복근</dt><dd>${mins(t.core)}</dd><dt>타이머 휴식</dt><dd>${mins(L.restMs(s))}</dd></dl></section>
   <section class="card"><h2>오늘 운동은 어땠나요?</h2>${chips('wRating', RATINGS, s.rating)}<label class="field"><span>메모</span><textarea rows="2" data-on="wMemo">${esc(s.memo)}</textarea></label></section>
   ${!L.hasLogs(s) ? `<section class="card warn"><p>아직 기록한 세트가 없습니다. 이 단계를 넘기려면 취소한 뒤 홈에서 건너뛰기를 사용하세요.</p></section>
     <div class="stack">${left.length ? '<button class="btn primary big" data-act="wBack">운동으로 돌아가기</button>' : ''}<button class="btn danger" data-act="wDiscard">기록하지 않고 취소</button></div>`
@@ -187,11 +216,13 @@ function finishView(s) {
 }
 
 /* ---------- 1초 갱신: 숫자만 바꾸고 입력 중인 화면은 다시 그리지 않는다 ---------- */
-let lastLevel = 0;
+let lastLevel = 0, lastTick = Date.now();
 export function tick(visible) {
-  const s = S();
+  const s = S(), now = Date.now(), from = lastTick;
+  lastTick = now;
   if (!s || s.stage !== 'run' || s.pausedAt != null) return;
-  const now = Date.now();
+  const lead = L.dueLead(s, from, now);
+  if (lead) alertUser('lead' + lead);
   const events = L.settle(s, now);
   if (events.length) {
     alertUser(events.at(-1));
@@ -226,7 +257,7 @@ act({
     const s = S();
     s.mode = el.dataset.v;
     s.steps = L.buildSteps(state.program, s.dayId, s.mode);
-    s.estMin = Math.round(L.estimateMs(s.steps) / L.MIN);
+    s.estMin = Math.round(L.estimateMs(s.steps, undefined, s.gap) / L.MIN);
     state.settings.mode = s.mode;
     saveKey('settings');
     commit();
@@ -234,6 +265,8 @@ act({
   wStart: () => { if (isNative) native('askNotifications').catch(() => {}); const now = Date.now(), s = S(); s.startedAt = now; s.date = L.localDate(now); if (!L.goNext(s, now)) L.toFinish(s, now); commit(); scrollTo(0, 0); },
   wWarmDone: () => { L.completeStep(S(), Date.now()); commit(); scrollTo(0, 0); },
   wPrepDone: () => { L.completeStep(S(), Date.now()); commit(); scrollTo(0, 0); },
+  wPrepSet: () => { const s = S(), st = L.current(s), { weight, reps } = L.warmTarget(st, st.logs.length); L.completeSet(s, { weight, reps }, Date.now()); commit(); scrollTo(0, 0); },
+  wWarmAdd: () => { if (!L.addWarmSet(S(), Date.now())) return toast('워밍업 세트는 본세트를 시작하기 전에 4세트까지 넣을 수 있습니다.'); closeSheet(); commit(); scrollTo(0, 0); },
   wStretch: (el) => { L.current(S()).eval = el.dataset.v; commit(); },
   wWork: () => { L.startWork(S(), Date.now()); commit(); },
   tStop: () => { L.stopWork(S(), Date.now()); commit(); },
@@ -242,9 +275,10 @@ act({
   tResume: () => { L.resumeTimer(S(), Date.now()); commit(); },
   tSkip: () => { L.skipRest(S(), Date.now()); commit(); scrollTo(0, 0); },
   wStep: (el) => {
-    const { k, d } = el.dataset, dr = draft();
-    dr[k] = Math.max(0, Math.round(((dr[k] ?? 0) + Number(d)) * 100) / 100);
-    $('#in-' + k).value = dr[k];
+    const { k, d } = el.dataset, old = k === 'work' ? L.current(S()).work : draft()[k];
+    const v = Math.max(0, Math.round(((old ?? 0) + Number(d)) * 100) / 100);
+    setInput(k, v);
+    $('#in-' + k).value = v;
     saveActive();
   },
   wDone: () => {
@@ -281,13 +315,15 @@ act({
     openSheet(`<h2>${esc(st.ex.name)}</h2><div class="grid2">
       ${lift || (s.between && st.phase !== 'warmup') ? '<button class="btn" data-act="wAddSet">세트 추가</button>' : ''}
       ${lift ? `<button class="btn" data-act="wDelSet">세트 삭제</button><button class="btn" data-act="wReplace">대체 운동</button>` : ''}
+      ${run && st.forId ? '<button class="btn" data-act="wAddSet">워밍업 세트 추가</button><button class="btn" data-act="wDelSet">워밍업 세트 삭제</button>' : ''}
+      ${lift && L.canWarm(st.ex) && !st.logs.length ? '<button class="btn" data-act="wWarmAdd">워밍업 세트 추가</button>' : ''}
       ${run ? '<button class="btn" data-act="wSkip">운동 건너뛰기</button>' : ''}
       ${st.phase === 'warmup' ? '<button class="btn" data-act="wSkipWarm">워밍업 모두 건너뛰기</button>' : ''}
       <button class="btn" data-act="wList">종목 순서 보기</button><button class="btn" data-act="wPause">일시정지</button></div>
       <div class="stack"><div class="pair"><button class="btn" data-act="toggleSet" data-k="sound">알림음 ${state.settings.sound ? 'ON' : 'OFF'}</button><button class="btn" data-act="toggleSet" data-k="vibrate">진동 ${state.settings.vibrate ? 'ON' : 'OFF'}</button></div>
       <button class="btn danger" data-act="wEnd">운동 종료</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
   },
-  wAddSet: () => { L.changeSets(S(), 1, Date.now()); closeSheet(); commit(); },
+  wAddSet: () => { const st = L.current(S()); if (st.forId && !S().between && st.sets >= L.WARM_MAX) return toast('워밍업 세트는 4세트까지입니다.'); L.changeSets(S(), 1, Date.now()); closeSheet(); commit(); },
   wDelSet: () => { if (!L.changeSets(S(), -1, Date.now())) return toast('남은 세트가 없습니다. 운동 건너뛰기를 사용하세요.'); closeSheet(); commit(); },
   wSkip: () => { closeSheet(); L.skipStep(S(), Date.now()); commit(); scrollTo(0, 0); },
   wSkipWarm: () => { const s = S(), now = Date.now(); s.steps.forEach((x) => { if (x.phase === 'warmup' && x.status === 'pending') x.status = 'skipped'; }); s.timer = null; closeSheet(); if (!L.goNext(s, now)) L.toFinish(s, now); commit(); },
@@ -308,7 +344,7 @@ act({
   wTrim: () => {
     const s = S(), rank = { assist: 0, trunk: 1, key: 2 };
     const list = s.steps.map((x, i) => ({ x, i })).filter(({ x }) => x.status === 'pending' && ['main', 'core'].includes(x.phase)).sort((a, b) => rank[a.x.ex.priority] - rank[b.x.ex.priority]);
-    openSheet(`<h2>생략할 종목</h2><p class="muted">우선순위가 낮은 종목부터 표시합니다. 고른 종목만 건너뜁니다.</p><form id="trim">${list.map(({ x, i }) => `<label class="check"><input type="checkbox" value="${i}"><span>${esc(x.ex.name)}<small>${PRIORITY[x.ex.priority]} · 약 ${mins(L.stepMs(x))}</small></span></label>`).join('') || '<p>남은 종목이 없습니다.</p>'}</form><div class="stack"><button class="btn primary" data-act="wTrimDo">선택한 종목 생략</button><button class="btn danger" data-act="wEnd">운동 종료</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
+    openSheet(`<h2>생략할 종목</h2><p class="muted">우선순위가 낮은 종목부터 표시합니다. 고른 종목만 건너뜁니다.</p><form id="trim">${list.map(({ x, i }) => `<label class="check"><input type="checkbox" value="${i}"><span>${esc(x.ex.name)}<small>${PRIORITY[x.ex.priority]} · 약 ${mins(L.stepMs(x, s.gap))}</small></span></label>`).join('') || '<p>남은 종목이 없습니다.</p>'}</form><div class="stack"><button class="btn primary" data-act="wTrimDo">선택한 종목 생략</button><button class="btn danger" data-act="wEnd">운동 종료</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
   },
   wTrimDo: () => { const s = S(), now = Date.now(); L.skipSteps(s, [...document.querySelectorAll('#trim input:checked')].map((c) => Number(c.value)), now); s.noticeAck = Math.max(s.noticeAck, L.noticeLevel(L.mainMs(s, now))); closeSheet(); commit(); },
   wEnd: () => { const s = S(), now = Date.now(); closeSheet(); L.resumeSession(s, now); L.toFinish(s, now); commit(); scrollTo(0, 0); },
@@ -329,5 +365,5 @@ act({
 onInput({
   condMemo: (el) => { S().condition.memo = el.value; saveActive(); },
   wMemo: (el) => { S().memo = el.value; saveActive(); },
-  wDraft: (el) => { draft()[el.dataset.k] = num(el.value); saveActive(); },
+  wDraft: (el) => { setInput(el.dataset.k, num(el.value)); saveActive(); },
 });

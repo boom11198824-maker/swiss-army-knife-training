@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/logic.js';
-import { defaultProgram, defaultCycle, defaultSettings } from '../js/data.js';
+import { defaultProgram, defaultCycle, defaultSettings, upgradeProgram } from '../js/data.js';
 
 const T0 = new Date(2026, 11, 28, 19, 0, 0).getTime();
 const sec = (n) => n * 1000;
@@ -40,9 +40,9 @@ test('적응 모드 세트 수와 목표 RIR, 데드행 유지', () => {
   assert.equal(s.steps.find((x) => x.phase === 'hang').sets, 5);
 });
 
-test('진행 순서: 워밍업 → 데드행 → 준비 세트 → 메인 → 코어', () => {
+test('진행 순서: 워밍업 → 데드행 → (워밍업 세트 → 본세트) → 코어', () => {
   const phases = fresh().steps.map((x) => x.phase).filter((p, i, a) => p !== a[i - 1]);
-  assert.deepEqual(phases, ['warmup', 'hang', 'prep', 'main', 'core']);
+  assert.deepEqual(phases, ['warmup', 'hang', 'prep', 'main', 'prep', 'main', 'core']);
 });
 
 test('세트 완료 시 휴식이 자동 시작되고 종료 시각 기준으로 끝난다', () => {
@@ -75,13 +75,22 @@ test('휴식 일시정지와 건너뛰기', () => {
   assert.equal(L.current(s).logs[0].rest, 20);
 });
 
-test('마지막 세트 뒤에는 휴식 타이머가 없다', () => {
+test('마지막 세트 뒤에는 종목 사이 휴식 120초', () => {
   const s = fresh();
+  s.steps.forEach((x) => { if (['warmup', 'hang'].includes(x.phase)) x.status = 'done'; });
   toPhase(s, 'main', T0);
   for (let i = 0; i < 4; i++) L.completeSet(s, { weight: 60, reps: 3 }, T0 + i);
-  assert.equal(s.timer, null);
   assert.ok(s.between);
   assert.equal(L.current(s).status, 'done');
+  assert.equal(s.timer.duration, sec(120));
+  assert.deepEqual(L.upcoming(s).map((e) => [e.tone, e.title, e.body]).at(-1), ['start', '다음 운동 시작', '트랩바 데드리프트 워밍업']);
+  assert.deepEqual(L.settle(s, T0 + sec(200)), ['rest-end']);
+  assert.ok(s.between);
+  L.goNext(s, T0 + sec(210));
+  assert.equal(L.current(s).forId, 'trapbar');
+  const off = fresh('PUSH_A'); off.gap = 0; toPhase(off, 'main', T0);
+  for (let i = 0; i < 4; i++) L.completeSet(off, { weight: 60, reps: 6 }, T0);
+  assert.equal(off.timer, null);
 });
 
 test('데드행: 30초 → 휴식 60초, 다음 세트는 직접 시작, 화면이 꺼져 있어도 복원', () => {
@@ -237,7 +246,7 @@ test('잠금 중 알림 예약: 데드행 종료와 이어지는 휴식 종료�
   toPhase(s, 'hang', T0);
   L.startWork(s, T0);
   const snap = JSON.stringify(s);
-  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.title]), [['work-end', 30, '1세트 끝 · 휴식 60초'], ['rest-end', 90, '2/5세트 시작']]);
+  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.title]), [['work-end', 30, '1세트 끝 · 휴식 60초'], ['lead', 80, '10초 뒤 2/5세트 시작'], ['lead', 85, '5초 뒤 2/5세트 시작'], ['rest-end', 90, '2/5세트 시작']]);
   assert.equal(JSON.stringify(s), snap);
   L.pauseTimer(s, T0 + sec(5));
   assert.deepEqual(L.upcoming(s), []);
@@ -247,8 +256,75 @@ test('잠금 중 알림 예약: 웨이트 휴식과 편측 시간 종목', () =>
   const s = fresh();
   toPhase(s, 'main', T0);
   L.completeSet(s, { weight: 60, reps: 3 }, T0);
-  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.tone]), [['rest-end', 90, 'start']]);
+  assert.deepEqual(L.upcoming(s).map((e) => [e.kind, (e.at - T0) / 1000, e.tone]), [['lead', 80, 'lead10'], ['lead', 85, 'lead5'], ['rest-end', 90, 'start']]);
   L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'copenhagen'), T0);
   L.startWork(s, T0);
   assert.deepEqual(L.upcoming(s).map((e) => e.kind), ['side-end']);
+});
+
+test('예고: 10초·5초 전 한 번씩, 일시정지·조정·오래 멈춘 뒤에는 울리지 않는다', () => {
+  const s = fresh();
+  toPhase(s, 'main', T0);
+  L.completeSet(s, { weight: 60, reps: 3 }, T0);
+  const heard = [];
+  for (let t = 0; t <= 90000; t += 250) { const n = L.dueLead(s, T0 + t - 250, T0 + t); if (n) heard.push([n, t / 1000]); }
+  assert.deepEqual(heard, [[10, 80], [5, 85]]);
+  assert.equal(L.dueLead(s, T0, T0 + sec(84)), null);
+  L.adjustTimer(s, -sec(15), T0 + sec(72));
+  assert.equal(L.dueLead(s, T0 + sec(72), T0 + sec(72.25)), null);
+  L.pauseTimer(s, T0 + sec(68));
+  assert.equal(L.dueLead(s, T0 + sec(69), T0 + sec(70)), null);
+});
+
+test('워밍업 세트: 중량 계산, 휴식, 본세트 연결, 시간 집계', () => {
+  const s = fresh('PUSH_A');
+  toPhase(s, 'prep', T0);
+  const p = L.current(s);
+  p.work = 82.5;
+  assert.deepEqual([0, 1, 2].map((k) => L.warmTarget(p, k)).map((t) => [t.weight, t.reps]), [[32.5, 8], [50, 5], [65, 3]]);
+  assert.equal(L.warmTarget({ ...p, work: 30 }, 0).weight, 20);
+  assert.equal(L.warmTarget({ ...p, work: null }, 0).weight, null);
+  L.completeSet(s, { weight: 32.5, reps: 8 }, T0);
+  assert.equal(s.timer.duration, sec(60));
+  L.settle(s, T0 + sec(60));
+  L.completeSet(s, { weight: 50, reps: 5 }, T0 + sec(60));
+  L.settle(s, T0 + sec(120));
+  L.completeSet(s, { weight: 65, reps: 3 }, T0 + sec(120));
+  assert.deepEqual([L.current(s).ex.id, s.between, s.timer.duration], ['bench', null, sec(90)]);
+  assert.equal(L.upcoming(s).at(-1).title, '1/4세트 시작');
+  L.settle(s, T0 + sec(210));
+  assert.equal(L.mainMs(s, T0 + sec(210)), 0);
+  assert.equal(L.mainMs(s, T0 + sec(220)), sec(10));
+  assert.equal(L.makeDraft(L.current(s), null, L.workWeight(s, L.current(s).ex)).weight, 82.5);
+  assert.equal(L.lastRecord([L.finalize(s)], 'PUSH_A', 'bench'), null);
+});
+
+test('워밍업 세트: 건너뛰기, 종목 이동, 직접 추가', () => {
+  const s = fresh('PUSH_A');
+  toPhase(s, 'prep', T0);
+  L.skipStep(s, T0);
+  assert.deepEqual([L.current(s).ex.id, s.timer], ['bench', null]);
+  assert.equal(L.addWarmSet(s, T0), true);
+  assert.deepEqual([L.current(s).forId, L.current(s).sets], ['bench', 1]);
+  L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'bench'), T0);
+  L.completeSet(s, { weight: 80, reps: 6 }, T0);
+  assert.equal(s.steps.find((x) => x.forId === 'bench').status, 'skipped');
+  L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'incline-db'), T0);
+  assert.equal(L.addWarmSet(s, T0), true);
+  assert.equal(s.steps[s.cursor + 1].ex.id, 'incline-db');
+  L.goTo(s, s.steps.findIndex((x) => x.ex.id === 'bench'), T0);
+  assert.equal(L.addWarmSet(s, T0), false);
+});
+
+test('모든 종목에 템포 안내가 있고, 예전 프로그램은 수정값을 지키며 새 항목만 채운다', () => {
+  assert.ok(Object.values(defaultProgram().days).every((d) => d.items.every((e) => e.tempo)));
+  const old = defaultProgram();
+  delete old.v; delete old.gap;
+  for (const d of Object.values(old.days)) for (const e of d.items) { delete e.warmSets; e.tempo = ''; }
+  Object.assign(old.days.PUSH_A.items[0], { sets: 5, tempo: '내 템포' });
+  const p = upgradeProgram(old), [bench, incline] = p.days.PUSH_A.items;
+  assert.deepEqual([bench.sets, bench.tempo, bench.warmSets, p.gap, incline.warmSets], [5, '내 템포', 3, 120, 0]);
+  assert.ok(incline.tempo);
+  bench.tempo = ''; bench.warmSets = 0;
+  assert.deepEqual([upgradeProgram(p).days.PUSH_A.items[0].tempo, bench.warmSets], ['', 0]);
 });

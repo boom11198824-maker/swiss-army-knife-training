@@ -1,5 +1,5 @@
 // 화면과 무관한 핵심 로직. 시간은 항상 인자로 받은 now(ms)를 기준으로 계산한다.
-import { CYCLE, TYPES, EVAL_CHOICES } from './data.js';
+import { CYCLE, TYPES, EVAL_CHOICES, GAP } from './data.js';
 
 export const MIN = 60000;
 export const TARGET_MIN = 90;
@@ -36,16 +36,43 @@ export function buildSteps(program, dayId, mode) {
   const hangEx = { id: 'dead-hang', name: '데드행', en: 'Dead Hang', sets: hang.sets, seconds: hang.seconds, rest: hang.rest, evalType: 'time', load: 'none', priority: 'key', cue: '어깨 힘을 완전히 놓지 말고 편하게 호흡합니다.', alts: [] };
   const steps = program.warmups[day.warmup].map((e) => step('warmup', e));
   if (hang.sets > 0) steps.push(step('hang', hangEx));
-  const first = day.items.find((e) => e.load !== 'none') || day.items[0];
-  if (first) steps.push(step('prep', { ...first, id: 'prep', name: '메인 리프트 준비 세트', en: '', evalType: 'none', sets: 1, rest: 0, unilateral: false, cue: '', note: first.name }));
-  for (const e of day.items) {
+  // 코어·복근은 항상 메인 운동 뒤에 진행한다.
+  for (const e of [...day.items].sort((a, b) => (a.priority === 'trunk') - (b.priority === 'trunk'))) {
     const ex = clone(e);
     if (mode === 'adapt' && ex.evalType === 'rir') { ex.rirMin = 3; ex.rirMax = 4; }
+    if (ex.warmSets > 0 && canWarm(ex)) steps.push(prepStep(ex, ex.warmSets));
     steps.push(step(ex.priority === 'trunk' ? 'core' : 'main', ex, mode === 'adapt' ? adaptSets(ex.sets) : ex.sets));
   }
-  // 코어·복근은 항상 메인 운동 뒤에 진행한다.
-  const order = { warmup: 0, hang: 1, prep: 2, main: 3, core: 4 };
-  return steps.sort((a, b) => order[a.phase] - order[b.phase]);
+  return steps;
+}
+
+/* ---------- 워밍업 세트: 본세트 바로 앞에서 중량을 올려 가는 가벼운 세트 ---------- */
+/** [본세트 중량 대비 %, 횟수] */
+const WARM_PLAN = { 1: [[70, 5]], 2: [[50, 8], [75, 3]], 3: [[40, 8], [60, 5], [80, 3]], 4: [[40, 8], [55, 5], [70, 3], [85, 2]] };
+export const WARM_MAX = 4;
+const PREP_REST = 60, PREP_LAST = 90;
+export const canWarm = (ex) => ex.load !== 'none' && !ex.seconds;
+const prepStep = (ex, sets) => ({ ...step('prep', { ...ex, id: 'prep', name: ex.name + ' 워밍업', en: '', evalType: 'none', repMin: null, repMax: null, rest: PREP_REST, note: ex.name }, Math.min(sets, WARM_MAX)), forId: ex.id });
+/** k번째 워밍업 세트의 비율·횟수·중량. 본세트 중량을 모르면 중량은 null */
+export function warmTarget(st, k) {
+  const plan = WARM_PLAN[Math.min(st.sets, WARM_MAX)], [pct, reps] = plan[Math.min(k, plan.length - 1)];
+  if (!st.work) return { pct, reps, weight: null };
+  const unit = st.ex.load === 'dumbbell' ? 1 : 2.5;
+  const w = Math.max(st.ex.load === 'barbell' ? 20 : unit, Math.round((st.work * pct) / 100 / unit) * unit);
+  return { pct, reps, weight: Math.min(st.work, w) };
+}
+const prepOf = (s, ex) => s.steps.find((x) => x.phase === 'prep' && x.forId === ex.id);
+export const workWeight = (s, ex) => prepOf(s, ex)?.work ?? null;
+/** 본세트를 시작했거나 건너뛴 종목의 워밍업 세트는 다시 안내하지 않는다. */
+function dropPrep(s, ex) { const p = prepOf(s, ex); if (p?.status === 'pending') p.status = 'skipped'; }
+/** 아직 본세트를 시작하지 않은 현재 종목 앞에 워밍업 세트를 하나 더한다. */
+export function addWarmSet(s, now) {
+  const st = current(s), p = prepOf(s, st.ex);
+  if (st.phase === 'prep' || !canWarm(st.ex) || st.logs.length || (p && p.sets >= WARM_MAX)) return false;
+  closeRest(s, now);
+  if (p) { if (p.status === 'skipped') p.sets = p.logs.length; p.sets++; p.status = 'pending'; } else s.steps.splice(s.cursor, 0, prepStep(st.ex, 1));
+  goTo(s, s.steps.findIndex((x) => x.phase === 'prep' && x.forId === st.ex.id), now);
+  return true;
 }
 
 export function newSession(program, cycle, dayId, mode, now) {
@@ -55,9 +82,9 @@ export function newSession(program, cycle, dayId, mode, now) {
     id: uid(), dayId, name: day.name, type: day.type, date: localDate(now), startedAt: now, endedAt: null,
     dayNo: cycle.dayNo, cycleNo: cycle.cycleNo, mode, status: 'active', manual: false,
     condition: { sleep: null, fatigue: null, soreness: null, pain: false, memo: '' },
-    steps, cursor: 0, stage: 'check', between: null, side: 'L', sideSec: null, timer: null, restOverAt: null, draft: null,
+    steps, gap: program.gap ?? GAP, cursor: 0, stage: 'check', between: null, side: 'L', sideSec: null, timer: null, restOverAt: null, draft: null,
     pausedAt: null, phase: null, phaseSince: null, time: { warmup: 0, hang: 0, prep: 0, main: 0, core: 0 },
-    estMin: Math.round(estimateMs(steps) / MIN), noticeAck: 0, durMin: null, rating: null, memo: '',
+    estMin: Math.round(estimateMs(steps, COUNTED, program.gap) / MIN), noticeAck: 0, durMin: null, rating: null, memo: '',
   };
 }
 
@@ -90,16 +117,17 @@ export function totalMs(s, now = 0) {
 }
 export const restMs = (s) => s.steps.flatMap((x) => x.logs).reduce((a, l) => a + (l.rest || 0) * 1000, 0);
 
-export function stepMs(st, setsLeft = st.sets - st.logs.length) {
+export function stepMs(st, gap = GAP) {
+  const setsLeft = st.sets - st.logs.length;
   if (setsLeft <= 0) return 0;
   const { ex } = st;
   const work = ex.seconds ? (ex.seconds + 5) * (ex.unilateral ? 2 : 1) : ex.unilateral ? 70 : 40;
-  return (setsLeft * work + (setsLeft - 1) * (ex.rest || 0) + 120) * 1000;
+  return (setsLeft * work + (setsLeft - 1) * (ex.rest || 0) + gap) * 1000;
 }
 const COUNTED = ['hang', 'main', 'core'];
-/** 남은 본운동 예상시간 (세트당 40초, 편측 70초, 종목 사이 휴식·이동 120초) */
-export const estimateMs = (steps, phases = COUNTED) =>
-  steps.filter((x) => x.status === 'pending' && phases.includes(x.phase)).reduce((a, x) => a + stepMs(x), 0);
+/** 남은 본운동 예상시간 (세트당 40초, 편측 70초, 종목 사이 휴식 기본 120초) */
+export const estimateMs = (steps, phases = COUNTED, gap = GAP) =>
+  steps.filter((x) => x.status === 'pending' && phases.includes(x.phase)).reduce((a, x) => a + stepMs(x, gap), 0);
 export const noticeLevel = (ms) => [100, 90, 80, 70].find((m) => ms >= m * MIN) || 0;
 
 /** 같은 프로그램의 최근 3회 중 2회 이상 90분을 넘겼는가 */
@@ -137,6 +165,8 @@ function closeRest(s, now) {
   const log = s.steps[t.step]?.logs[t.log];
   const end = t.pausedAt ?? now;
   if (log) log.rest = Math.max(0, Math.round((t.duration - Math.max(0, t.endsAt - end)) / 1000));
+  // 워밍업 세트 뒤의 휴식까지는 준비 시간으로 센다.
+  if (s.phase && s.phase !== current(s).phase) setPhase(s, current(s).phase, end);
 }
 
 function endStep(s, i, status, now) {
@@ -144,20 +174,33 @@ function endStep(s, i, status, now) {
   st.status = status;
   Object.assign(s, { timer: null, restOverAt: null, draft: null, side: 'L', sideSec: null });
   // 워밍업·준비 세트는 확인 화면 없이 바로 다음으로 넘어간다.
+  if (st.phase === 'prep') {
+    const main = s.steps.findIndex((x) => x.phase !== 'prep' && x.status === 'pending' && x.ex.id === st.forId);
+    if (main >= 0) {
+      goTo(s, main, now);
+      if (status === 'done' && st.logs.length) { startTimer(s, 'rest', PREP_LAST * 1000, now, { step: i, log: st.logs.length - 1 }); setPhase(s, 'prep', now); }
+      return;
+    }
+  }
   if ((st.phase === 'warmup' || st.phase === 'prep') && goNext(s, now)) return;
+  if (status === 'skipped') dropPrep(s, st.ex);
   s.between = { step: i };
+  const gap = s.gap ?? GAP;
+  if (status === 'done' && st.logs.length && gap > 0 && nextPending(s) >= 0) startTimer(s, 'rest', gap * 1000, now, { step: i, log: st.logs.length - 1 });
 }
 export function completeStep(s, now) { endStep(s, s.cursor, 'done', now); }
 export function skipStep(s, now) { closeRest(s, now); endStep(s, s.cursor, 'skipped', now); }
 export function skipSteps(s, idxs, now) {
-  for (const i of idxs) if (s.steps[i].status === 'pending') s.steps[i].status = 'skipped';
+  for (const i of idxs) if (s.steps[i].status === 'pending') { s.steps[i].status = 'skipped'; dropPrep(s, s.steps[i].ex); }
   if (current(s).status !== 'pending' && !s.between && s.stage === 'run') { closeRest(s, now); s.timer = null; s.between = { step: s.cursor }; }
+  if (s.between && s.timer && nextPending(s) < 0) { closeRest(s, now); s.timer = null; }
 }
 
 export const hitTarget = (ex, log) => (ex.seconds ? (log.seconds || 0) >= ex.seconds : ex.repMin == null ? null : (log.reps || 0) >= ex.repMin);
 
 export function completeSet(s, { weight = null, reps = null, seconds = null }, at) {
   const st = current(s);
+  if (st.phase !== 'prep') dropPrep(s, st.ex);
   const log = { weight, reps, seconds, eval: null, formBreak: false, memo: '', at, rest: null };
   log.hit = hitTarget(st.ex, log);
   if (st.ex.evalType === 'time') log.eval = log.hit ? 'hit' : 'miss';
@@ -191,6 +234,7 @@ export function changeSets(s, delta, now) {
 /** 대체 운동. 계획은 유지하되 이전 중량은 이어받지 않는다. */
 export function replaceExercise(s, name) {
   const st = current(s);
+  dropPrep(s, st.ex);
   st.replaced = st.replaced || st.ex.name;
   st.ex = { ...st.ex, id: 'alt:' + name, name, en: '', cue: '', targetWeight: null, fixedWeight: false, autoProgress: false };
   s.draft = null;
@@ -246,15 +290,27 @@ export function settle(s, now) {
   return events;
 }
 
+/** 휴식이 끝나기 전에 울리는 예고(초) */
+export const LEADS = [10, 5];
+/** (from, to] 사이에 지나간 예고. 오래 멈췄다 돌아온 경우에는 울리지 않는다. */
+export function dueLead(s, from, to) {
+  const t = s.timer;
+  if (s.stage !== 'run' || t?.kind !== 'rest' || t.pausedAt != null) return null;
+  return LEADS.find((n) => { const at = t.endsAt - n * 1000; return t.duration > n * 1000 && at > from && at <= to && to - at < 1500; }) ?? null;
+}
+
 /** 지금부터 사용자가 아무것도 누르지 않을 때 울려야 할 알림 목록. 휴대폰이 잠겨도 울리도록 미리 예약하는 데 쓴다. */
 export function upcoming(s) {
   const c = clone(s), out = [];
   while (c.stage === 'run' && c.timer && c.timer.pausedAt == null) {
-    const at = c.timer.endsAt, before = current(c), warm = before.phase === 'warmup';
+    const { endsAt: at, duration } = c.timer, before = current(c), warm = before.phase === 'warmup', gap = !!c.between;
     const [kind] = settle(c, at);
     const st = c.steps[c.cursor], n = before.logs.length;
-    const title = kind === 'rest-end' ? `${n + 1}/${before.sets}세트 시작` : kind === 'side-end' ? '왼쪽 끝 · 오른쪽 준비' : warm ? '워밍업 종목 완료' : c.timer ? `${n}세트 끝 · 휴식 ${before.ex.rest}초` : '종목 완료';
-    out.push({ at, kind, tone: kind === 'rest-end' ? 'start' : 'end', title, body: warm && st !== before ? `다음: ${st.ex.name}` : before.ex.name });
+    const next = c.between && c.steps[nextPending(c)];
+    const title = kind === 'rest-end' ? (gap ? '다음 운동 시작' : `${n + 1}/${before.sets}세트 시작`) : kind === 'side-end' ? '왼쪽 끝 · 오른쪽 준비' : warm ? '워밍업 종목 완료' : next && c.timer ? `종목 완료 · 휴식 ${c.timer.duration / 1000}초` : c.timer ? `${n}세트 끝 · 휴식 ${before.ex.rest}초` : '종목 완료';
+    const body = warm && st !== before ? `다음: ${st.ex.name}` : gap && next ? next.ex.name : before.ex.name;
+    if (kind === 'rest-end') for (const s of LEADS) if (duration > s * 1000) out.push({ at: at - s * 1000, kind: 'lead', tone: 'lead' + s, title: `${s}초 뒤 ${title}`, body });
+    out.push({ at, kind, tone: kind === 'rest-end' ? 'start' : 'end', title, body });
   }
   return out;
 }
@@ -275,7 +331,7 @@ export function resumeSession(s, now) {
 
 /** 저장용 기록으로 정리한다. 진행 상태 필드는 남기지 않는다. */
 export function finalize(s) {
-  const { stage, between, side, sideSec, timer, restOverAt, draft, pausedAt, phase, phaseSince, cursor, noticeAck, ...rec } = clone(s);
+  const { stage, between, side, sideSec, timer, restOverAt, draft, pausedAt, phase, phaseSince, cursor, noticeAck, gap, ...rec } = clone(s);
   rec.status = rec.steps.some((x) => x.status === 'pending') ? 'partial' : 'done';
   return rec;
 }
@@ -295,12 +351,12 @@ export function lastRecord(sessions, dayId, exId) {
   const list = sorted(sessions);
   return find(list.filter((s) => s.dayId === dayId)) || find(list);
 }
-/** 다음 세트의 기본값: 직전 세트 → 직전 운동 기록 → 프로그램 목표 */
-export function makeDraft(st, last) {
+/** 다음 세트의 기본값: 직전 세트 → 워밍업에서 정한 중량 → 직전 운동 기록 → 프로그램 목표 */
+export function makeDraft(st, last, work = null) {
   const { ex, logs } = st;
   const prev = logs[logs.length - 1];
   const old = last?.step.logs[Math.min(logs.length, last.step.logs.length - 1)];
-  const weight = ex.load === 'none' ? null : ex.fixedWeight ? ex.targetWeight : prev?.weight ?? old?.weight ?? ex.targetWeight;
+  const weight = ex.load === 'none' ? null : ex.fixedWeight ? ex.targetWeight : prev?.weight ?? work ?? old?.weight ?? ex.targetWeight;
   const reps = ex.seconds ? null : prev?.reps ?? old?.reps ?? ex.repMin;
   return { weight: weight ?? null, reps: reps ?? null };
 }
@@ -333,7 +389,7 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const badLog = (l) => !isObj(l) || ![l.weight, l.reps, l.seconds, l.rest].every(isNum);
-const badEx = (e) => !isObj(e) || typeof e.id !== 'string' || typeof e.name !== 'string' || ![e.sets, e.repMin, e.repMax, e.seconds, e.rest, e.targetWeight].every(isNum) || (e.alts != null && !Array.isArray(e.alts));
+const badEx = (e) => !isObj(e) || typeof e.id !== 'string' || typeof e.name !== 'string' || ![e.sets, e.repMin, e.repMax, e.seconds, e.rest, e.targetWeight, e.warmSets].every(isNum) || (e.alts != null && !Array.isArray(e.alts));
 const badStep = (x) => !isObj(x) || badEx(x.ex) || !Array.isArray(x.logs) || x.logs.some(badLog);
 const badSession = (s) => !isObj(s) || typeof s.id !== 'string' || !DATE.test(s.date) || !TYPES[s.type] || !Array.isArray(s.steps) || s.steps.some(badStep) || !(s.time == null || (isObj(s.time) && Object.values(s.time).every(isNum)));
 
@@ -343,7 +399,7 @@ export function validateBackup(d) {
   if (d.version !== BACKUP.version) return `지원하지 않는 백업 버전입니다. (파일: ${d.version}, 앱: ${BACKUP.version})`;
   if (!isObj(d.cycle) || !Number.isInteger(d.cycle.dayNo) || d.cycle.dayNo < 1 || d.cycle.dayNo > 8 || !Number.isInteger(d.cycle.cycleNo) || d.cycle.cycleNo < 1) return '순환 정보가 올바르지 않습니다.';
   const p = d.program;
-  if (!isObj(p) || !isObj(p.hang) || ![p.hang.sets, p.hang.seconds, p.hang.rest].every(Number.isFinite) || !isObj(p.days) || !isObj(p.warmups)) return '프로그램 정보가 올바르지 않습니다.';
+  if (!isObj(p) || !isObj(p.hang) || ![p.hang.sets, p.hang.seconds, p.hang.rest].every(Number.isFinite) || !isNum(p.gap) || !isObj(p.days) || !isObj(p.warmups)) return '프로그램 정보가 올바르지 않습니다.';
   for (const id of CYCLE) if (id !== 'REST' && (!isObj(p.days[id]) || !Array.isArray(p.days[id].items) || p.days[id].items.some(badEx))) return `${id} 프로그램이 올바르지 않습니다.`;
   for (const id of ['LEG', 'PUSH', 'PULL']) if (!Array.isArray(p.warmups[id]) || p.warmups[id].some(badEx)) return '워밍업 정보가 올바르지 않습니다.';
   if (!isObj(d.settings)) return '설정 정보가 올바르지 않습니다.';

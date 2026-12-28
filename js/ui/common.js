@@ -92,13 +92,19 @@ let audio;
 export function unlockAudio() {
   try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { /* 소리를 지원하지 않는 브라우저 */ }
 }
-/** kind: 'rest-end'는 세트 시작음(세 번), 나머지는 종료음(한 번) */
+const BEEPS = {
+  'rest-end': [[300, 120, 300, 120, 300], [[988, 0, 0.18], [988, 0.28, 0.18], [1319, 0.56, 0.45]]],
+  lead10: [[120], [[784, 0, 0.16]]],
+  lead5: [[120, 100, 120], [[784, 0, 0.16], [784, 0.24, 0.16]]],
+  end: [[600], [[587, 0, 0.8]]],
+};
+/** 'rest-end' 세트 시작음(세 번), 'lead10'·'lead5' 예고음(한 번·두 번), 나머지는 종료음 */
 export function alertUser(kind = 'rest-end') {
   if (isNative && document.hidden) return; // 화면이 꺼져 있으면 시스템 알람이 대신 울린다.
-  const start = kind === 'rest-end';
-  if (state.settings.vibrate) navigator.vibrate?.(start ? [300, 120, 300, 120, 300] : [600]);
+  const [pattern, notes] = BEEPS[kind] || BEEPS.end;
+  if (state.settings.vibrate) navigator.vibrate?.(pattern);
   if (!state.settings.sound || audio?.state !== 'running') return;
-  for (const [f, d, len] of start ? [[988, 0, 0.18], [988, 0.28, 0.18], [1319, 0.56, 0.45]] : [[587, 0, 0.8]]) {
+  for (const [f, d, len] of notes) {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
     o.frequency.value = f;
     g.gain.setValueAtTime(0.5, t);
