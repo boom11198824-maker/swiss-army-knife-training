@@ -9,17 +9,25 @@ export const TYPES = {
   REST: { label: 'REST', cls: 't-rest' },
   SPRINT: { label: '업힐', cls: 't-sprint' },
   MOBILITY: { label: '모빌리티', cls: 't-mob' },
+  MORNING: { label: 'MORNING MOBILITY', cls: 't-morning', dot: true },
+  AMCORE: { label: 'AM CORE', cls: 't-core', dot: true },
+  NIGHT: { label: 'NIGHT MOBILITY', cls: 't-night', dot: true },
+  TEAM: { label: '팀 훈련', cls: 't-team' },
+  TEST: { label: '테스트', cls: 't-test' },
 };
 
 export const PRIORITY = { key: '핵심', assist: '보조', trunk: '코어·복근' };
-export const EVAL = { rir: '일반 웨이트 (RIR)', speed: '폭발력 (속도 유지)', form: '자세 교정 (자세 완성도)', time: '시간 기반 (목표시간)', stretch: '스트레칭 (가동범위)', none: '평가 없음' };
+export const EVAL = { rir: '일반 웨이트 (RIR)', speed: '폭발력 (속도 유지)', plyo: '플라이오메트릭 (폭발력·착지)', form: '자세 교정 (자세 완성도)', time: '시간 기반 (목표시간)', stretch: '스트레칭 (가동범위)', none: '평가 없음' };
 export const LOAD = { barbell: '바벨 (바 포함 총중량)', dumbbell: '덤벨 (한 손 기준)', machine: '머신·케이블 (표시 중량)', none: '맨몸 (중량 없음)' };
 export const EVAL_CHOICES = {
   rir: [['0', '0'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5+']],
   speed: [['keep', '속도 유지'], ['slower', '약간 저하'], ['lost', '크게 저하']],
+  plyo: [['keep', '폭발력 유지'], ['slower', '약간 저하'], ['lost', '크게 저하']],
   form: [['good', '좋음'], ['ok', '보통'], ['broken', '무너짐']],
   stretch: [['good', '편안함'], ['tight', '뻣뻣함'], ['pain', '불편함 있음']],
 };
+
+export const LANDING = [['good', '안정'], ['ok', '약간 흔들림'], ['bad', '불안정']];
 
 const BASE = {
   en: '', sets: 1, repMin: null, repMax: null, seconds: null, rirMin: null, rirMax: null, note: '',
@@ -52,6 +60,7 @@ export function upgradeProgram(p) {
   p.v = PROGRAM_V;
   return p;
 }
+export const fillTempo = (e) => ({ ...e, tempo: e.tempo || TEMPO[e.id] || '', warmSets: e.warmSets ?? 0 });
 export const blankExercise = (o) => ({ ...BASE, alts: [], ...o });
 
 const range = (v) => (Array.isArray(v) ? { repMin: v[0], repMax: v[1] } : { repMin: v, repMax: v });
@@ -173,5 +182,5 @@ export function defaultProgram() {
   });
 }
 
-export const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, mode: 'adapt', trapbar1rm: null, height: null, bestSmm: null, lastBackup: null });
+export const defaultSettings = () => ({ sound: true, vibrate: true, wakeLock: true, mode: 'adapt', trapbar1rm: null, height: null, bestSmm: null, lastBackup: null, voice: true, teamSundays: true, plans: [], planOff: [], phaseHide: null });
 export const defaultCycle = () => ({ dayNo: 1, cycleNo: 1 });

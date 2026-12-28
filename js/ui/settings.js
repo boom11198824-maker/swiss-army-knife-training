@@ -17,9 +17,10 @@ export function settings() {
   return `<header class="top"><b>설정</b></header>
   <section class="card"><h2>운동 모드</h2>${chips('setMode', [['adapt', '적응 모드'], ['normal', '정상 모드']], s.mode)}<p class="muted">적응 모드는 세트를 약 70%로 줄입니다. 직접 바꾸기 전까지 자동으로 전환되지 않습니다.</p>
     ${field('트랩바 데드리프트 1RM (kg, 선택)', 'trapbar1rm', s.trapbar1rm, { attr: 'data-on="set1rm"' })}</section>
-  <section class="card"><h2>타이머 알림</h2>${tog('sound', '알림음')}${tog('vibrate', '진동')}${tog('wakeLock', '운동 중 화면 켜두기')}<button class="btn" data-act="testAlert">알림 시험하기</button>
+  <section class="card"><h2>타이머 알림</h2>${tog('sound', '알림음')}${tog('vibrate', '진동')}${tog('wakeLock', '운동 중 화면 켜두기')}${tog('voice', '스트레칭 음성 안내')}<button class="btn" data-act="testAlert">알림 시험하기</button>
     ${isNative ? '<p class="muted">앱을 보고 있을 때는 미디어 음량으로 울립니다.</p>' : `<p class="muted">화면이 잠기거나 다른 앱을 쓰는 동안에는 알림이 늦거나 울리지 않을 수 있습니다. 남은 시간은 실제 시각으로 계산하므로 돌아오면 정확합니다.${'wakeLock' in navigator ? '' : ' 이 브라우저는 화면 켜두기를 지원하지 않습니다.'}${'vibrate' in navigator ? '' : ' 이 브라우저는 진동을 지원하지 않습니다.'}</p>`}</section>${isNative ? lockCard() : ''}
   <section class="card"><h2>순환 위치</h2>${select('현재 단계', 'dayNo', CYCLE.map((id, i) => [i + 1, `DAY ${i + 1} · ${id.replace('_', ' ')}`]), state.cycle.dayNo).replace('<select', '<select data-on="setDay"')}<p class="muted">단계를 잘못 넘겼을 때 바로잡는 용도입니다. 사이클 ${state.cycle.cycleNo}회차는 유지됩니다.</p></section>
+  <section class="card"><h2>캘린더</h2>${tog('teamSundays', '일요일 팀 훈련 예정 표시')}<p class="muted">2027년 3월부터 일요일마다 예정으로 표시합니다. 완료는 직접 기록합니다.</p></section>
   <section class="card"><h2>백업</h2><p>모든 기록은 ${isNative ? '이 폰의 앱 안에만 저장됩니다. 앱을 삭제하거나 앱 데이터를 지우면 사라지므로' : '이 기기의 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 폰을 바꾸면 사라지므로'} 정기적으로 백업하세요.</p><p class="muted">마지막 백업: ${s.lastBackup ? new Date(s.lastBackup).toLocaleString('ko-KR') : '없음'}</p>
     <div class="stack"><button class="btn primary" data-act="exportJson">JSON으로 내보내기</button><label class="btn file">JSON 불러오기<input type="file" accept=".json,application/json" data-on="importJson"></label></div>
     <p class="muted">PC와 폰은 자동으로 동기화되지 않습니다. 폰에서 내보낸 파일을 PC에서 불러오면 볼 수 있습니다.</p></section>`;

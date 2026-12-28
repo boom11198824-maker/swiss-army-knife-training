@@ -118,6 +118,18 @@ async function main() {
   await click('wSave', '[data-v="next"]'); await until(async () => (await text()).includes('PUSH A'), 'saved');
   ok('운동 저장 후 PUSH A로 전환');
 
+  // 밤 스트레칭: 잠긴 채로 준비 → 유지 → 좌우 변경이 이어지는지
+  await click('startRoutine', '[data-v="NIGHT"]'); await sleep(1); shot('4-night');
+  adb('logcat', '-c'); ws.close(); sh('input keyevent 223');
+  await until(() => fired().length >= 4, '스트레칭 알림', 70);
+  assert.deepEqual(fired().slice(0, 4).map((l) => l.match(/tone=(\w+)/)[1]), ['start', 'lead5', 'end', 'start']);
+  for (const l of fired()) assert.ok(Number(l.match(/delayMs=(-?\d+)/)[1]) < 2000, l);
+  sh('input keyevent 224'); await sleep(1); sh('wm dismiss-keyguard'); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
+  await until(async () => (await text()).includes('오른쪽'), '스트레칭 복원');
+  await click('wMenu'); await click('wEnd'); await sleep(0.5); await click('wDiscard'); await sleep(0.3); await click('answer');
+  await until(async () => (await text()).includes('PUSH A'), 'home after routine');
+  ok('화면 잠금 중 스트레칭 시작·5초 전·좌우 변경 알림, 순환 단계 유지');
+
   // 백업 저장: 시스템 파일 저장 화면을 실제로 거친다.
   await js(`location.hash='settings'`); await sleep(0.7); shot('5-settings');
   await click('exportJson').catch(() => {});

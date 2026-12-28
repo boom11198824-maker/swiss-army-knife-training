@@ -30,3 +30,9 @@ HTTPS 정적 호스팅에 이 폴더를 올리고 갤럭시 Chrome에서 연 뒤
 - **업데이트:** 앱을 삭제하지 말고 새 APK를 덮어 설치한다. 패키지명과 서명키가 같아야 기록이 유지된다.
 - **서명키:** 저장소에 넣지 않는다. GitHub Secrets의 `KEYSTORE_B64`, `KEYSTORE_PASSWORD`를 쓰며 원본은 따로 보관한다.
 - **잠금 중 알림:** `TimerPlugin`이 다음 알림을 시스템 알람시계로 예약하고 `AlarmReceiver`가 소리와 진동을 낸다. 예약 목록은 `js/logic.js`의 `upcoming()`이 계산한다.
+
+## 프리시즌 훈련
+- **훈련 단계** (`js/plans.js`의 `PHASES`): 날짜에 맞춰 권장만 하고, 적용은 사용자가 누른다. 쓰던 8일 프로그램은 `program.shelf`에 보관되어 되돌릴 수 있다.
+- **TEAM TRAINING**: 요일 기반이며 8일 순환 위치(`cycle`)를 읽거나 바꾸지 않는다.
+- **독립 루틴**: MORNING / AM CORE / SPRINT / NIGHT. `kind: 'routine'`으로 저장하고 순환 정보는 비워 둔다.
+- 음성 안내는 화면이 켜져 있을 때 폰에 설치된 한국어 음성(TTS)을 쓴다. 잠금 중에는 알림음이 대신한다.

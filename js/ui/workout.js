@@ -1,13 +1,14 @@
 import { state, saveActive, saveSession, saveKey } from '../store.js';
 import * as L from '../logic.js';
-import { PRIORITY } from '../data.js';
-import { act, onInput, ask, esc, num, fmt, clock, mins, dateKo, toast, openSheet, closeSheet, chips, evalChips, repsText, goalText, loadHint, logText, logFull, field, check, alertUser, $ } from './common.js';
+import { PRIORITY, LANDING } from '../data.js';
+import { addPlan } from './phase.js';
+import { act, onInput, ask, esc, num, fmt, clock, mins, dateKo, toast, openSheet, closeSheet, chips, evalChips, repsText, goalText, loadHint, logText, logFull, field, check, alertUser, speak, plyoFields, readPlyo, $ } from './common.js';
 import { RATINGS } from './home.js';
 import { go, render } from '../app.js';
 import { isNative, native } from '../native.js';
 
 const S = () => state.active;
-const PHASE = { warmup: '워밍업', hang: '데드행', prep: '워밍업 세트', main: '메인 운동', core: '코어·복근' };
+const PHASE = { warmup: '워밍업', plyo: '플라이오메트릭', routine: '루틴', hang: '데드행', prep: '워밍업 세트', main: '메인 운동', core: '코어·복근' };
 /** 상태를 바꾸고 즉시 저장한 뒤 다시 그린다. */
 const commit = () => { saveActive(); render(); };
 const isEmptyWeight = (ex, w) => ex.load !== 'none' && w == null;
@@ -33,9 +34,10 @@ export function workout() {
   if (!s) return `<section class="card"><p>진행 중인 운동이 없습니다.</p><button class="btn primary" data-act="go" data-to="home">홈으로</button></section>`;
   if (s.stage === 'check') return checkView(s);
   if (s.stage === 'finish') return finishView(s);
-  if (s.pausedAt != null) return `${head(s)}<section class="center"><p class="kicker">일시정지</p><h1>${esc(L.current(s).ex.name)}</h1><p class="muted">운동시간과 휴식 타이머가 멈춰 있습니다.</p><button class="btn primary big" data-act="wResume">계속하기</button><button class="btn" data-act="wEnd">운동 종료</button></section>`;
+  if (s.pausedAt != null) return `${head(s)}<section class="center"><p class="kicker">일시정지</p><h1>${esc(L.current(s).ex.name)}</h1><p class="muted">운동시간과 휴식 타이머가 멈춰 있습니다.</p><button class="btn primary big" data-act="wResume">계속하기</button><button class="btn" data-act="wEnd">${s.kind === 'routine' ? '루틴 종료' : '운동 종료'}</button></section>`;
   if (s.between) return betweenView(s);
   if (s.timer?.kind === 'rest') return restView(s);
+  if (s.timer?.kind === 'ready') return readyView(s);
   if (s.timer?.kind === 'work') return workView(s);
   return setView(s);
 }
@@ -51,10 +53,12 @@ function checkView(s) {
     <div class="q"><span>통증이나 불편함</span>${chips('cond', [['false', '없음'], ['true', '있음']], c.pain, 'data-k="pain"')}</div>
     <label class="field"><span>메모</span><input type="text" value="${esc(c.memo)}" data-on="condMemo"></label>
   </section>
+  ${s.type === 'LEG' && state.sessions.some((x) => x.type === 'SPRINT' && x.date === s.date) ? '<section class="card warn"><p>오늘 스프린트를 했습니다. 하체 보조 세트를 줄이거나 적응 모드로 진행하는 것을 검토하세요.</p></section>' : ''}
   ${c.pain ? '<section class="card warn"><p>통증이 있는 동작은 건너뛰거나 대체하세요. 통증이 이어지면 운동을 쉬고 전문가와 상의하는 것이 좋습니다.</p></section>' : c.fatigue >= 4 || c.soreness >= 4 ? '<section class="card warn"><p>피로나 근육통이 높습니다. 적응 모드로 줄이거나 하루 쉬는 것도 고려해 보세요.</p></section>' : ''}
   <section class="card"><h2>운동 모드</h2>${chips('wMode', [['adapt', '적응 모드'], ['normal', '정상 모드']], s.mode)}
     <p class="muted">${s.mode === 'adapt' ? '정규 세트의 약 70%, 목표 RIR 3~4로 진행합니다. 처음 1~2사이클에 권장합니다. 폭발력 운동과 노르딕 컬은 강도를 낮춰도 됩니다.' : '정규 프로그램의 세트와 목표 RIR을 그대로 적용합니다.'}</p>
     <p>본운동 예상 <b>${s.estMin}분</b></p></section>
+  ${s.steps.some((x) => x.phase === 'plyo') ? '<section class="card"><p>점프 운동은 공간이 넓고 바닥이 적절할 때만 하세요. 어렵다면 해당 종목을 건너뛰어도 됩니다.</p></section>' : ''}
   <div class="dock"><button class="btn primary big" data-act="wStart">워밍업 시작</button></div>`;
 }
 
@@ -62,6 +66,7 @@ function head(s) {
   const now = Date.now(), m = L.mainMs(s, now);
   const ph = L.current(s).phase;
   const list = s.steps.filter((x) => x.phase === ph);
+  if (s.kind === 'routine') return `<header class="top"><button class="icon" data-act="go" data-to="home" aria-label="홈으로">←</button><div class="mid"><b>${esc(s.name)}</b><small>${s.cursor + 1}/${s.steps.length}</small></div><div class="mid right"><b id="elapsed" class="num">${clock(L.totalMs(s, now))}</b><small>예상 ${s.estMin}분</small></div></header>`;
   const level = L.noticeLevel(m);
   return `<header class="top"><button class="icon" data-act="go" data-to="home" aria-label="홈으로">←</button>
     <div class="mid"><b>${esc(s.name)}</b><small>${PHASE[ph]} ${list.indexOf(L.current(s)) + 1}/${list.length}</small></div>
@@ -94,15 +99,17 @@ function rateLast(st, i) {
   const k = st.logs.length - 1, l = st.logs[k];
   if (!l) return '';
   const x = `data-s="${i}" data-l="${k}"`;
+  if (st.ex.evalType === 'plyo') return `<div class="q rate"><span>${k + 1}세트 · 폭발력이 유지됐나요?</span>${evalChips('wRate', st.ex, l.eval, x)}<span>착지는 안정적이었나요?</span>${chips('wLand', LANDING, l.landing, x)}<div class="pair"><button class="chip wide${l.pain ? ' on' : ''}" aria-pressed="${!!l.pain}" data-act="wPain" ${x}>불편감 있음</button><button class="chip wide" data-act="wEditLog" ${x}>접촉 ${fmt(l.contacts)}회 · 높이·거리</button></div>${l.pain ? '<p class="go">불편하면 남은 점프는 건너뛰세요.</p>' : l.eval === 'lost' || l.landing === 'bad' ? '<p class="go">폭발력이나 착지가 떨어졌습니다. 이 종목은 여기서 마쳐도 됩니다.</p>' : ''}</div>`;
   const title = { rir: '더 할 수 있었던 횟수 (RIR)', speed: '속도가 유지됐나요?', form: '자세는 어땠나요?' }[st.ex.evalType];
   if (!title) return st.ex.evalType === 'time' ? `<p class="muted">${k + 1}세트 ${esc(logFull(st.ex, l))}</p>` : '';
   return `<div class="q rate"><span>${k + 1}세트 · ${title}</span>${evalChips('wRate', st.ex, l.eval, x)}
-    ${st.ex.evalType === 'rir' ? `<button class="chip wide${l.formBreak ? ' on' : ''}" aria-pressed="${l.formBreak}" data-act="wForm" ${x}>자세 무너짐</button>` : ''}</div>`;
+    ${st.ex.evalType === 'rir' || st.ex.dist ? `<button class="chip wide${l.formBreak ? ' on' : ''}" aria-pressed="${l.formBreak}" data-act="wForm" ${x}>자세 무너짐</button>` : ''}${st.ex.dist && (l.formBreak || l.eval === 'lost' || l.eval === 'slower') ? '<p class="go">횟수를 채우지 않아도 됩니다.</p><button class="btn" data-act="wEnd">여기서 마치기</button>' : ''}</div>`;
 }
 
 function setView(s) {
   const st = L.current(s), { ex } = st, i = s.cursor;
   if (st.phase === 'warmup') return warmView(s, st);
+  if (st.phase === 'routine') return routineView(s, st, i);
   if (st.forId) return prepView(s, st, i);
   if (st.phase === 'prep') return `${head(s)}<section class="exercise"><p class="kicker">${esc(ex.note)}</p><h1>메인 리프트 준비 세트</h1>
     <p>가벼운 중량부터 본세트 중량까지 단계적으로 올리세요. 본운동 시간에는 포함되지 않습니다.</p>
@@ -154,6 +161,30 @@ function stepper(label, k, v, ex, hint) {
     <button data-act="wStep" data-k="${k}" data-d="${inc}" aria-label="${label} 늘리기" ${locked ? 'disabled' : ''}>+</button></div></div>`;
 }
 
+const sideOf = (s, st) => (st.ex.unilateral && st.ex.seconds ? (s.side === 'L' ? '왼쪽' : '오른쪽') : '');
+function routineView(s, st, i) {
+  const { ex } = st, n = st.logs.length + 1, next = s.steps.slice(i + 1).find((x) => x.status === 'pending');
+  return `${head(s)}<section class="exercise">${s.restOverAt != null ? `<p class="go">휴식 종료 <span id="over" class="num">+${clock(Date.now() - s.restOverAt)}</span></p>` : ''}
+    <p class="kicker">${st.sets > 1 ? `${n}/${st.sets}세트` : '1세트'}</p><h1>${esc(ex.name)}</h1><p class="huge">${repsText(ex)}</p>${ex.evalType === 'speed' && ex.note ? `<p>${esc(ex.note)}</p>` : ''}<p class="cue">${esc(ex.cue)}</p>
+    ${st.logs.length && st.logs.at(-1).eval == null ? rateLast(st, i) : ''}${st.sets > 1 ? setChips(st, i) : ''}<p class="muted">다음: ${esc(next ? next.ex.name : '마무리')}</p></section>
+    <div class="dock">${ex.seconds ? `<button class="btn primary big" data-act="wWork">${sideOf(s, st)} ${ex.seconds >= 120 ? ex.seconds / 60 + '분' : ex.seconds + '초'} 시작</button>` : `<button class="btn primary big" data-act="wRoutineSet">${st.sets > 1 ? `${n}세트 ` : ''}완료</button>`}
+    <div class="pair"><button class="btn ghost" data-act="wSkip">건너뛰기</button><button class="btn ghost" data-act="wMenu">더보기</button></div></div>`;
+}
+function readyView(s) {
+  const st = L.current(s);
+  return `${head(s)}<section class="exercise rest"><p class="kicker">준비${st.sets > 1 ? ` · ${st.logs.length + 1}/${st.sets}세트` : ''}</p><h1>${esc(st.ex.name)}</h1>${sideOf(s, st) ? `<p class="huge">${sideOf(s, st)}</p>` : ''}${ring(s.timer)}<p class="cue">${esc(st.ex.cue)}</p>${timerPause(s.timer)}</section>
+    <div class="dock"><button class="btn primary big" data-act="wWork">바로 시작</button><div class="pair"><button class="btn ghost" data-act="wSkip">건너뛰기</button><button class="btn ghost" data-act="wMenu">더보기</button></div></div>`;
+}
+/** 자동으로 이어지는 루틴의 음성 안내 */
+export function announce(s, event) {
+  if (!s.auto) return;
+  const st = L.current(s), side = sideOf(s, st);
+  if (s.stage === 'finish') return speak('모두 마쳤습니다.');
+  if (s.timer?.kind === 'ready') return speak(event === 'side-end' ? `반대쪽으로 바꾸세요. ${side}.` : `${event === 'work-end' ? '다음, ' : ''}${st.ex.name}. ${side}`);
+  if (event === 'work-start') return speak('시작');
+  if (event === 'work-end') speak(`다음, ${st.ex.name}`);
+}
+
 function warmView(s, st) {
   const { ex } = st;
   const list = s.steps.filter((x) => x.phase === 'warmup');
@@ -186,9 +217,9 @@ function restView(s) {
 }
 function workView(s) {
   const st = L.current(s);
-  return `${head(s)}<section class="exercise rest"><p class="kicker">${st.phase === 'warmup' ? '워밍업' : `${st.logs.length + 1}/${st.sets}세트${st.ex.unilateral ? (s.side === 'L' ? ' · 왼쪽' : ' · 오른쪽') : ''}`}</p><h1>${esc(st.ex.name)}</h1>${ring(s.timer)}
+  return `${head(s)}<section class="exercise rest"><p class="kicker">${st.phase === 'warmup' ? '워밍업' : st.phase === 'routine' ? `${st.sets > 1 ? `${st.logs.length + 1}/${st.sets}세트` : '진행 중'}${sideOf(s, st) ? ' · ' + sideOf(s, st) : ''}` : `${st.logs.length + 1}/${st.sets}세트${st.ex.unilateral ? (s.side === 'L' ? ' · 왼쪽' : ' · 오른쪽') : ''}`}</p><h1>${esc(st.ex.name)}</h1>${ring(s.timer)}
     <p class="cue">${esc(st.ex.cue)}</p>${timerPause(s.timer)}</section>
-    <div class="dock"><button class="btn big" data-act="tStop">${st.phase === 'warmup' ? '완료하고 다음으로' : '여기까지 기록'}</button></div>`;
+    <div class="dock"><button class="btn big" data-act="tStop">${st.phase === 'warmup' ? '완료하고 다음으로' : st.phase === 'routine' ? '여기까지 하고 다음' : '여기까지 기록'}</button></div>`;
 }
 function betweenView(s) {
   const i = s.between.step, st = s.steps[i], n = L.nextPending(s), nx = s.steps[n];
@@ -200,16 +231,27 @@ function betweenView(s) {
     <div class="dock"><button class="btn primary big" data-act="${nx ? 'wNext' : 'wEnd'}">${nx ? '다음 운동' : '운동 평가로'}</button><button class="btn ghost" data-act="wMenu">더보기</button></div>`;
 }
 
+function routineFinish(s) {
+  const done = s.steps.filter((x) => x.status === 'done').length, sprints = s.steps.find((x) => x.ex.id === 'sp-sprint')?.logs.length;
+  const left = s.steps.some((x) => x.status === 'pending');
+  return `<header class="top"><b>${esc(s.name)}</b></header>
+  <section class="card"><div class="goal ${sprints ? 'three' : 'two'}"><div><small>시간</small><b class="num">${mins(L.totalMs(s, Date.now()))}</b></div><div><small>완료 종목</small><b class="num">${done}<i>/${s.steps.length}</i></b></div>${sprints ? `<div><small>질주</small><b class="num">${sprints}회</b></div>` : ''}</div>
+  <div class="q"><span>난이도 (선택)</span>${chips('wRating', RATINGS, s.rating)}</div><label class="field"><span>메모</span><textarea rows="2" data-on="wMemo">${esc(s.memo)}</textarea></label>
+  ${s.type === 'SPRINT' ? `<label class="check"><input type="checkbox" id="nextSprint" checked><span>${dateKo(L.addDays(s.date, 8))}에 다음 스프린트 예정 추가</span></label>` : ''}</section>
+  <div class="stack">${L.hasLogs(s) ? '<button class="btn primary big" data-act="wSave" data-v="stay">저장하고 완료</button><p class="muted">8일 웨이트 순환은 바뀌지 않습니다.</p>' : '<p>완료한 종목이 없습니다.</p>'}${left ? '<button class="btn" data-act="wBack">루틴으로 돌아가기</button>' : ''}<button class="btn ghost danger" data-act="wDiscard">기록하지 않고 취소</button></div>`;
+}
 function finishView(s) {
+  if (s.kind === 'routine') return routineFinish(s);
   const now = Date.now(), t = L.times(s, now), left = s.steps.filter((x) => x.status === 'pending' && x.phase !== 'prep');
-  const next = L.dayIdOf(L.advance(state.cycle)).replace('_', ' ');
-  const sets = s.steps.filter((x) => x.phase === 'main' || x.phase === 'core').reduce((a, x) => a + x.logs.length, 0);
+  const next = L.dayIdOf(L.advance(state.cycle)).replace('_', ' '), week = s.dayNo == null;
+  const sets = s.steps.filter((x) => ['plyo', 'main', 'core'].includes(x.phase)).reduce((a, x) => a + x.logs.length, 0);
   return `<header class="top"><b>${esc(s.name)} · 운동 평가</b></header>
   <section class="card"><div class="goal three"><div><small>본운동</small><b class="num">${mins(L.mainMs(s, now))}</b></div><div><small>예상</small><b class="num">${s.estMin}분</b></div><div><small>완료 세트</small><b class="num">${sets}</b></div></div>
-    <dl class="kv"><dt>워밍업</dt><dd>${mins(t.warmup)}</dd><dt>데드행</dt><dd>${mins(t.hang)}</dd><dt>워밍업 세트</dt><dd>${mins(t.prep)}</dd><dt>메인</dt><dd>${mins(t.main)}</dd><dt>코어·복근</dt><dd>${mins(t.core)}</dd><dt>타이머 휴식</dt><dd>${mins(L.restMs(s))}</dd></dl></section>
+    <dl class="kv"><dt>워밍업</dt><dd>${mins(t.warmup)}</dd>${t.plyo ? `<dt>플라이오메트릭</dt><dd>${mins(t.plyo)} · 접촉 ${L.contacts(s)}회</dd>` : ''}<dt>데드행</dt><dd>${mins(t.hang)}</dd><dt>워밍업 세트</dt><dd>${mins(t.prep)}</dd><dt>메인</dt><dd>${mins(t.main)}</dd><dt>코어·복근</dt><dd>${mins(t.core)}</dd><dt>타이머 휴식</dt><dd>${mins(L.restMs(s))}</dd></dl></section>
   <section class="card"><h2>오늘 운동은 어땠나요?</h2>${chips('wRating', RATINGS, s.rating)}<label class="field"><span>메모</span><textarea rows="2" data-on="wMemo">${esc(s.memo)}</textarea></label></section>
   ${!L.hasLogs(s) ? `<section class="card warn"><p>아직 기록한 세트가 없습니다. 이 단계를 넘기려면 취소한 뒤 홈에서 건너뛰기를 사용하세요.</p></section>
     <div class="stack">${left.length ? '<button class="btn primary big" data-act="wBack">운동으로 돌아가기</button>' : ''}<button class="btn danger" data-act="wDiscard">기록하지 않고 취소</button></div>`
+    : week ? `<div class="stack"><button class="btn primary big" data-act="wSave" data-v="stay">저장하고 완료</button>${left.length ? `<p class="muted">남은 종목 ${left.length}개는 미완료로 남습니다.</p><button class="btn" data-act="wBack">운동으로 돌아가기</button>` : ''}<button class="btn ghost danger" data-act="wDiscard">기록하지 않고 취소</button></div>`
     : left.length ? `<section class="card warn"><h2>남은 종목 ${left.length}개</h2><p>${left.map((x) => esc(x.ex.name)).join(', ')}</p><p>완료한 세트는 어느 쪽을 골라도 저장됩니다.</p></section>
     <div class="stack"><button class="btn primary big" data-act="wSave" data-v="next">저장하고 ${esc(next)}로 넘어가기</button><button class="btn big" data-act="wSave" data-v="stay">저장하고 ${esc(s.name)} 유지하기</button><button class="btn" data-act="wBack">운동으로 돌아가기</button><button class="btn ghost danger" data-act="wDiscard">기록하지 않고 취소</button></div>`
     : `<div class="stack"><button class="btn primary big" data-act="wSave" data-v="next">저장하고 완료</button><p class="muted">다음 단계: ${esc(next)}</p></div>`}`;
@@ -222,10 +264,11 @@ export function tick(visible) {
   lastTick = now;
   if (!s || s.stage !== 'run' || s.pausedAt != null) return;
   const lead = L.dueLead(s, from, now);
-  if (lead) alertUser('lead' + lead);
+  if (lead) alertUser(s.timer.kind === 'work' ? 'tick' : 'lead' + lead);
   const events = L.settle(s, now);
   if (events.length) {
     alertUser(events.at(-1));
+    setTimeout(() => announce(s, events.at(-1)), 700);
     saveActive();
     if (visible) { render(); }
     return;
@@ -234,7 +277,7 @@ export function tick(visible) {
   const m = L.mainMs(s, now), level = L.noticeLevel(m);
   if (level !== lastLevel) { lastLevel = level; if (level > s.noticeAck) return void render(); }
   const set = (q, v) => { const el = $(q); if (el && el.textContent !== v) el.textContent = v; };
-  set('#elapsed', clock(m));
+  set('#elapsed', clock(s.kind === 'routine' ? L.totalMs(s, now) : m));
   if (s.restOverAt != null) set('#over', '+' + clock(now - s.restOverAt));
   if (s.timer) { const r = L.remaining(s.timer, now); set('#left', clock(r)); $('#ring')?.style.setProperty('--p', s.timer.duration ? r / s.timer.duration : 0); }
 }
@@ -243,7 +286,7 @@ export function tick(visible) {
 function editLogSheet(si, li) {
   const st = S().steps[si], l = st.logs[li], { ex } = st;
   openSheet(`<h2>${esc(ex.name)} ${li + 1}세트</h2><form id="logForm" data-s="${si}" data-l="${li}">
-    ${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : `${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight, { attr: ex.fixedWeight ? 'readonly' : '' })}${field('횟수', 'reps', l.reps)}`}
+    ${ex.seconds ? field('시간 (초)', 'seconds', l.seconds) : `${ex.load === 'none' ? '' : field(`중량 kg · ${loadHint(ex)}`, 'weight', l.weight, { attr: ex.fixedWeight ? 'readonly' : '' })}${field('횟수', 'reps', l.reps)}`}${plyoFields(ex, l)}
     ${check('자세 무너짐', 'formBreak', l.formBreak)}${field('메모', 'memo', l.memo, { text: true })}</form>
     <div class="q">${evalChips('wRateSheet', ex, l.eval, `data-s="${si}" data-l="${li}"`)}</div>
     <div class="stack"><button class="btn primary" data-act="wSaveLog">저장</button><button class="btn danger" data-act="wDelLog" data-s="${si}" data-l="${li}">이 세트 삭제</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
@@ -269,7 +312,7 @@ act({
   wWarmAdd: () => { if (!L.addWarmSet(S(), Date.now())) return toast('워밍업 세트는 본세트를 시작하기 전에 4세트까지 넣을 수 있습니다.'); closeSheet(); commit(); scrollTo(0, 0); },
   wStretch: (el) => { L.current(S()).eval = el.dataset.v; commit(); },
   wWork: () => { L.startWork(S(), Date.now()); commit(); },
-  tStop: () => { L.stopWork(S(), Date.now()); commit(); },
+  tStop: () => { const s = S(), left = s.side === 'L'; L.stopWork(s, Date.now()); announce(s, left && s.side === 'R' ? 'side-end' : 'work-end'); commit(); },
   tAdj: (el) => { L.adjustTimer(S(), Number(el.dataset.d), Date.now()); commit(); tick(true); },
   tPause: () => { L.pauseTimer(S(), Date.now()); commit(); },
   tResume: () => { L.resumeTimer(S(), Date.now()); commit(); },
@@ -297,6 +340,9 @@ act({
   },
   wRate: (el) => { const { s, l, v } = el.dataset; L.editLog(S().steps[s], l, { eval: v }); commit(); },
   wRateSheet: (el) => { const { s, l, v } = el.dataset; L.editLog(S().steps[s], l, { eval: v }); saveActive(); el.parentElement.querySelectorAll('.chip').forEach((c) => { c.classList.toggle('on', c === el); c.setAttribute('aria-pressed', c === el); }); },
+  wLand: (el) => { const { s, l, v } = el.dataset; L.editLog(S().steps[s], l, { landing: v }); commit(); },
+  wPain: (el) => { const lg = S().steps[el.dataset.s].logs[el.dataset.l]; lg.pain = !lg.pain; commit(); },
+  wRoutineSet: () => { const s = S(), { ex } = L.current(s); L.completeSet(s, { reps: ex.repMin }, Date.now()); announce(s, 'set'); commit(); scrollTo(0, 0); },
   wForm: (el) => { const lg = S().steps[el.dataset.s].logs[el.dataset.l]; lg.formBreak = !lg.formBreak; commit(); },
   wOverall: (el) => { S().steps[el.dataset.s].overall = el.dataset.v; commit(); },
   wNext: () => { L.goNext(S(), Date.now()); commit(); scrollTo(0, 0); },
@@ -306,14 +352,14 @@ act({
     const v = ex.seconds ? { seconds: num(f.seconds.value) } : { reps: num(f.reps.value), ...(ex.load === 'none' ? {} : { weight: num(f.weight.value) }) };
     if ((ex.seconds ? v.seconds : v.reps) == null) return toast('숫자를 확인하세요.');
     if (f.weight?.value.trim() && v.weight == null) return toast('중량을 확인하세요.');
-    L.editLog(st, f.dataset.l, { ...v, formBreak: f.formBreak.checked, memo: f.memo.value });
+    L.editLog(st, f.dataset.l, { ...v, ...readPlyo(ex, f), formBreak: f.formBreak.checked, memo: f.memo.value });
     closeSheet(); commit();
   },
   wDelLog: (el) => { L.deleteLog(S(), Number(el.dataset.s), Number(el.dataset.l), Date.now()); closeSheet(); commit(); },
   wMenu: () => {
-    const s = S(), st = L.current(s), run = canAct(), lift = run && !['warmup', 'prep'].includes(st.phase);
+    const s = S(), st = L.current(s), run = canAct(), lift = run && !['warmup', 'prep', 'routine'].includes(st.phase);
     openSheet(`<h2>${esc(st.ex.name)}</h2><div class="grid2">
-      ${lift || (s.between && st.phase !== 'warmup') ? '<button class="btn" data-act="wAddSet">세트 추가</button>' : ''}
+      ${lift || (s.between && !['warmup', 'routine'].includes(st.phase)) ? '<button class="btn" data-act="wAddSet">세트 추가</button>' : ''}
       ${lift ? `<button class="btn" data-act="wDelSet">세트 삭제</button><button class="btn" data-act="wReplace">대체 운동</button>` : ''}
       ${run && st.forId ? '<button class="btn" data-act="wAddSet">워밍업 세트 추가</button><button class="btn" data-act="wDelSet">워밍업 세트 삭제</button>' : ''}
       ${lift && L.canWarm(st.ex) && !st.logs.length ? '<button class="btn" data-act="wWarmAdd">워밍업 세트 추가</button>' : ''}
@@ -325,7 +371,7 @@ act({
   },
   wAddSet: () => { const st = L.current(S()); if (st.forId && !S().between && st.sets >= L.WARM_MAX) return toast('워밍업 세트는 4세트까지입니다.'); L.changeSets(S(), 1, Date.now()); closeSheet(); commit(); },
   wDelSet: () => { if (!L.changeSets(S(), -1, Date.now())) return toast('남은 세트가 없습니다. 운동 건너뛰기를 사용하세요.'); closeSheet(); commit(); },
-  wSkip: () => { closeSheet(); L.skipStep(S(), Date.now()); commit(); scrollTo(0, 0); },
+  wSkip: () => { const s = S(); closeSheet(); L.skipStep(s, Date.now()); announce(s, 'set'); commit(); scrollTo(0, 0); },
   wSkipWarm: () => { const s = S(), now = Date.now(); s.steps.forEach((x) => { if (x.phase === 'warmup' && x.status === 'pending') x.status = 'skipped'; }); s.timer = null; closeSheet(); if (!L.goNext(s, now)) L.toFinish(s, now); commit(); },
   wPause: () => { L.pauseSession(S(), Date.now()); closeSheet(); commit(); },
   wResume: () => { L.resumeSession(S(), Date.now()); commit(); },
@@ -343,7 +389,7 @@ act({
   wAck: (el) => { S().noticeAck = Number(el.dataset.v); commit(); },
   wTrim: () => {
     const s = S(), rank = { assist: 0, trunk: 1, key: 2 };
-    const list = s.steps.map((x, i) => ({ x, i })).filter(({ x }) => x.status === 'pending' && ['main', 'core'].includes(x.phase)).sort((a, b) => rank[a.x.ex.priority] - rank[b.x.ex.priority]);
+    const list = s.steps.map((x, i) => ({ x, i })).filter(({ x }) => x.status === 'pending' && ['plyo', 'main', 'core'].includes(x.phase)).sort((a, b) => rank[a.x.ex.priority] - rank[b.x.ex.priority]);
     openSheet(`<h2>생략할 종목</h2><p class="muted">우선순위가 낮은 종목부터 표시합니다. 고른 종목만 건너뜁니다.</p><form id="trim">${list.map(({ x, i }) => `<label class="check"><input type="checkbox" value="${i}"><span>${esc(x.ex.name)}<small>${PRIORITY[x.ex.priority]} · 약 ${mins(L.stepMs(x, s.gap))}</small></span></label>`).join('') || '<p>남은 종목이 없습니다.</p>'}</form><div class="stack"><button class="btn primary" data-act="wTrimDo">선택한 종목 생략</button><button class="btn danger" data-act="wEnd">운동 종료</button><button class="btn ghost" data-act="closeSheet">닫기</button></div>`);
   },
   wTrimDo: () => { const s = S(), now = Date.now(); L.skipSteps(s, [...document.querySelectorAll('#trim input:checked')].map((c) => Number(c.value)), now); s.noticeAck = Math.max(s.noticeAck, L.noticeLevel(L.mainMs(s, now))); closeSheet(); commit(); },
@@ -351,16 +397,19 @@ act({
   wBack: () => { L.goNext(S(), Date.now()); commit(); },
   wRating: (el) => { S().rating = el.dataset.v; commit(); },
   wSave: async (el) => {
-    const s = S(), next = el.dataset.v === 'next';
+    const s = S(), next = el.dataset.v === 'next' && s.dayNo != null, extra = {};
+    // 스프린트는 속도가 떨어져 일찍 끝내도 완료로 본다.
+    if (s.type === 'SPRINT' && s.steps.some((x) => x.ex.id === 'sp-sprint' && x.logs.length)) for (const x of s.steps) if (x.status === 'pending') x.status = x.logs.length ? 'done' : 'skipped';
+    if ($('#nextSprint')?.checked) { addPlan(L.addDays(s.date, 8), 'SPRINT'); extra.settings = state.settings; }
     el.disabled = true;
     try {
       // 기록·순환 단계·진행 중 상태를 한 번에 저장해 중간에 끊겨도 어긋나지 않게 한다.
-      await saveSession(L.finalize(s), { active: null, ...(next ? { cycle: L.advance(state.cycle) } : {}) });
+      await saveSession(L.finalize(s), { active: null, ...extra, ...(next ? { cycle: L.advance(state.cycle) } : {}) });
     } catch { el.disabled = false; return; }
     go('home');
-    toast(next ? '저장했습니다. 다음 단계로 넘어갔습니다.' : '저장했습니다. 현재 단계를 유지합니다.');
+    toast(next ? '저장했습니다. 다음 단계로 넘어갔습니다.' : s.dayNo == null ? '저장했습니다.' : '저장했습니다. 현재 단계를 유지합니다.');
   },
-  wDiscard: async () => { if (await ask('이번 운동을 취소할까요?', '이번에 입력한 세트가 모두 삭제되며 되돌릴 수 없습니다. 순환 단계는 그대로입니다.', [['y', '삭제하고 취소', 'danger']])) { state.active = null; await saveActive(); go('home'); } },
+  wDiscard: async () => { if (await ask('이번 운동을 취소할까요?', '이번에 입력한 내용이 모두 삭제되며 되돌릴 수 없습니다. 순환 단계는 그대로입니다.', [['y', '삭제하고 취소', 'danger']])) { state.active = null; await saveActive(); go('home'); } },
 });
 onInput({
   condMemo: (el) => { S().condition.memo = el.value; saveActive(); },

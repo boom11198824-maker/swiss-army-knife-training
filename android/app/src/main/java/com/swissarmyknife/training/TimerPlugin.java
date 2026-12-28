@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.app.NotificationManagerCompat;
@@ -24,13 +25,39 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "Timer", permissions = @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }))
 public class TimerPlugin extends Plugin {
 
-    private static final int SLOTS = 8;
+    private static final int SLOTS = 64;
+
+    private TextToSpeech tts;
+    private boolean ttsReady;
+
+    /** 폰에 설치된 음성으로 읽는다. 한국어 음성이 없으면 조용히 넘어간다. */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (tts == null) tts = new TextToSpeech(getContext(), (status) -> {
+            if (status != TextToSpeech.SUCCESS) return;
+            ttsReady = tts.setLanguage(Locale.KOREAN) >= TextToSpeech.LANG_AVAILABLE;
+            say(text);
+        });
+        else say(text);
+        call.resolve();
+    }
+
+    private void say(String text) {
+        if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "guide");
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) tts.shutdown();
+    }
 
     private PendingIntent slot(int i, JSONObject e) {
         Context c = getContext();

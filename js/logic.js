@@ -35,15 +35,18 @@ export function buildSteps(program, dayId, mode) {
   const { hang } = program;
   const hangEx = { id: 'dead-hang', name: '데드행', en: 'Dead Hang', sets: hang.sets, seconds: hang.seconds, rest: hang.rest, evalType: 'time', load: 'none', priority: 'key', cue: '어깨 힘을 완전히 놓지 말고 편하게 호흡합니다.', alts: [] };
   const steps = program.warmups[day.warmup].map((e) => step('warmup', e));
-  if (hang.sets > 0) steps.push(step('hang', hangEx));
   // 코어·복근은 항상 메인 운동 뒤에 진행한다.
   for (const e of [...day.items].sort((a, b) => (a.priority === 'trunk') - (b.priority === 'trunk'))) {
     const ex = clone(e);
     if (mode === 'adapt' && ex.evalType === 'rir') { ex.rirMin = 3; ex.rirMax = 4; }
+    if (ex.evalType === 'plyo') { steps.push(step('plyo', ex, mode === 'adapt' ? adaptSets(ex.sets) : ex.sets)); continue; }
     if (ex.warmSets > 0 && canWarm(ex)) steps.push(prepStep(ex, ex.warmSets));
     steps.push(step(ex.priority === 'trunk' ? 'core' : 'main', ex, mode === 'adapt' ? adaptSets(ex.sets) : ex.sets));
   }
-  return steps;
+  // 플라이오메트릭은 지치기 전에, 워밍업 바로 뒤에 한다.
+  if (hang.sets > 0) steps.push(step('hang', hangEx));
+  const order = (x) => (x.phase === 'warmup' ? 0 : x.phase === 'plyo' ? 1 : x.phase === 'hang' ? 2 : 3);
+  return steps.sort((a, b) => order(a) - order(b));
 }
 
 /* ---------- 워밍업 세트: 본세트 바로 앞에서 중량을 올려 가는 가벼운 세트 ---------- */
@@ -83,9 +86,22 @@ export function newSession(program, cycle, dayId, mode, now) {
     dayNo: cycle.dayNo, cycleNo: cycle.cycleNo, mode, status: 'active', manual: false,
     condition: { sleep: null, fatigue: null, soreness: null, pain: false, memo: '' },
     steps, gap: program.gap ?? GAP, cursor: 0, stage: 'check', between: null, side: 'L', sideSec: null, timer: null, restOverAt: null, draft: null,
-    pausedAt: null, phase: null, phaseSince: null, time: { warmup: 0, hang: 0, prep: 0, main: 0, core: 0 },
+    pausedAt: null, phase: null, phaseSince: null, time: { warmup: 0, plyo: 0, hang: 0, prep: 0, main: 0, core: 0 },
     estMin: Math.round(estimateMs(steps, COUNTED, program.gap) / MIN), noticeAck: 0, durMin: null, rating: null, memo: '',
   };
+}
+
+/** 8일 순환과 무관한 루틴(스트레칭·코어·스프린트). 순환 정보는 비워 둔다. */
+export function newRoutine(program, id, now) {
+  const r = program.routines[id];
+  const s = {
+    id: uid(), kind: 'routine', dayId: id, name: r.name, type: r.type, date: localDate(now), startedAt: now, endedAt: null, dayNo: null, cycleNo: null, mode: null, status: 'active', manual: false,
+    steps: r.items.map((e) => step('routine', e)), auto: !!r.auto, gap: 0, cursor: 0, stage: 'run', between: null, side: 'L', sideSec: null, timer: null, restOverAt: null, draft: null,
+    pausedAt: null, phase: null, phaseSince: null, time: { routine: 0 }, noticeAck: 0, durMin: null, rating: null, memo: '',
+  };
+  s.estMin = Math.max(1, Math.round(estimateMs(s.steps, ['routine'], 15) / MIN));
+  goTo(s, 0, now);
+  return s;
 }
 
 /** 과거 기록 입력용. 순환 단계와 무관하다. */
@@ -94,7 +110,7 @@ export function manualSession({ program, type, dayId, date, now }) {
   return {
     id: uid(), dayId: dayId || type, name: day ? day.name : TYPES[type].label, type, date, startedAt: null, endedAt: null, createdAt: now,
     dayNo: null, cycleNo: null, mode: null, status: 'done', manual: true, durMin: null, rating: null, memo: '', time: null, estMin: null,
-    steps: day ? buildSteps(program, dayId, 'normal').filter((s) => s.phase === 'main' || s.phase === 'core') : [],
+    steps: day ? buildSteps(program, dayId, 'normal').filter((s) => ['plyo', 'main', 'core'].includes(s.phase)) : [], ...(type === 'TEAM' || type === 'TEST' ? { extra: {} } : {}),
   };
 }
 
@@ -109,8 +125,8 @@ export function times(s, now) {
   if (s.phase && s.phaseSince != null) t[s.phase] += Math.max(0, now - s.phaseSince);
   return t;
 }
-/** 본운동 = 데드행 + 메인 + 코어. 워밍업과 준비 세트는 제외한다. */
-export function mainMs(s, now) { const t = times(s, now); return (t.hang || 0) + (t.main || 0) + (t.core || 0); }
+/** 본운동 = 플라이오메트릭 + 데드행 + 메인 + 코어. 워밍업과 준비 세트는 제외한다. */
+export function mainMs(s, now) { const t = times(s, now); return (t.plyo || 0) + (t.hang || 0) + (t.main || 0) + (t.core || 0); }
 export function totalMs(s, now = 0) {
   if (s.durMin != null) return s.durMin * MIN;
   return Object.values(times(s, now)).reduce((a, b) => a + b, 0);
@@ -124,7 +140,7 @@ export function stepMs(st, gap = GAP) {
   const work = ex.seconds ? (ex.seconds + 5) * (ex.unilateral ? 2 : 1) : ex.unilateral ? 70 : 40;
   return (setsLeft * work + (setsLeft - 1) * (ex.rest || 0) + gap) * 1000;
 }
-const COUNTED = ['hang', 'main', 'core'];
+const COUNTED = ['plyo', 'hang', 'main', 'core'];
 /** 남은 본운동 예상시간 (세트당 40초, 편측 70초, 종목 사이 휴식 기본 120초) */
 export const estimateMs = (steps, phases = COUNTED, gap = GAP) =>
   steps.filter((x) => x.status === 'pending' && phases.includes(x.phase)).reduce((a, x) => a + stepMs(x, gap), 0);
@@ -144,7 +160,11 @@ export function goTo(s, i, now) {
   closeRest(s, now);
   Object.assign(s, { cursor: i, stage: 'run', between: null, timer: null, side: 'L', sideSec: null, restOverAt: null, draft: null });
   setPhase(s, s.steps[i].phase, now);
+  autoReady(s, now);
 }
+/** 스트레칭처럼 이어서 하는 루틴은 시간 종목 앞에 자세를 잡을 시간을 두고 자동으로 시작한다. */
+export const READY = 8;
+function autoReady(s, now) { if (s.auto && s.stage === 'run' && current(s).ex.seconds) startTimer(s, 'ready', READY * 1000, now); }
 /** 남은 종목이 없으면 false */
 export function goNext(s, now) {
   const i = nextPending(s);
@@ -182,6 +202,7 @@ function endStep(s, i, status, now) {
       return;
     }
   }
+  if (st.phase === 'routine') { if (!goNext(s, now)) toFinish(s, now); return; }
   if ((st.phase === 'warmup' || st.phase === 'prep') && goNext(s, now)) return;
   if (status === 'skipped') dropPrep(s, st.ex);
   s.between = { step: i };
@@ -203,11 +224,13 @@ export function completeSet(s, { weight = null, reps = null, seconds = null }, a
   if (st.phase !== 'prep') dropPrep(s, st.ex);
   const log = { weight, reps, seconds, eval: null, formBreak: false, memo: '', at, rest: null };
   log.hit = hitTarget(st.ex, log);
+  if (st.ex.evalType === 'plyo') Object.assign(log, { contacts: (reps || 0) * (st.ex.unilateral ? 2 : 1), landing: null, jump: null, pain: false });
   if (st.ex.evalType === 'time') log.eval = log.hit ? 'hit' : 'miss';
   st.logs.push(log);
   Object.assign(s, { timer: null, restOverAt: null, draft: null, side: 'L', sideSec: null });
   if (st.logs.length >= st.sets) endStep(s, s.cursor, 'done', at);
   else if (st.ex.rest > 0) startTimer(s, 'rest', st.ex.rest * 1000, at, { step: s.cursor, log: st.logs.length - 1 });
+  else autoReady(s, at);
 }
 
 /** 기록한 세트를 고친다. hit은 기록 당시 목표를 기준으로 다시 계산한다. */
@@ -266,7 +289,7 @@ function workDone(s, seconds, at) {
   const st = current(s);
   s.timer = null;
   if (st.phase === 'warmup') { completeStep(s, at); return 'work-end'; }
-  if (st.ex.unilateral && s.side === 'L') { s.side = 'R'; s.sideSec = seconds; return 'side-end'; }
+  if (st.ex.unilateral && s.side === 'L') { s.side = 'R'; s.sideSec = seconds; autoReady(s, at); return 'side-end'; }
   completeSet(s, { seconds: st.ex.unilateral ? Math.min(seconds, s.sideSec ?? seconds) : seconds }, at);
   return 'work-end';
 }
@@ -285,27 +308,37 @@ export function settle(s, now) {
       s.timer = null;
       s.restOverAt = endsAt;
       events.push('rest-end');
-    } else events.push(workDone(s, Math.round(duration / 1000), endsAt));
+    } else if (kind === 'ready') { startWork(s, endsAt); events.push('work-start'); } else events.push(workDone(s, Math.round(duration / 1000), endsAt));
   }
   return events;
 }
 
 /** 휴식이 끝나기 전에 울리는 예고(초) */
 export const LEADS = [10, 5];
+/** 스트레칭 유지시간의 마지막 5초는 1초마다 센다. 휴식 예고와는 별개다. */
+const COUNTDOWN = [5, 4, 3, 2, 1];
 /** (from, to] 사이에 지나간 예고. 오래 멈췄다 돌아온 경우에는 울리지 않는다. */
 export function dueLead(s, from, to) {
   const t = s.timer;
-  if (s.stage !== 'run' || t?.kind !== 'rest' || t.pausedAt != null) return null;
-  return LEADS.find((n) => { const at = t.endsAt - n * 1000; return t.duration > n * 1000 && at > from && at <= to && to - at < 1500; }) ?? null;
+  if (s.stage !== 'run' || !t || t.pausedAt != null) return null;
+  const leads = t.kind === 'rest' ? LEADS : t.kind === 'work' && s.auto ? COUNTDOWN : [];
+  return leads.find((n) => { const at = t.endsAt - n * 1000; return t.duration > n * 1000 && at > from && at <= to && to - at < 1500; }) ?? null;
 }
 
 /** 지금부터 사용자가 아무것도 누르지 않을 때 울려야 할 알림 목록. 휴대폰이 잠겨도 울리도록 미리 예약하는 데 쓴다. */
 export function upcoming(s) {
   const c = clone(s), out = [];
   while (c.stage === 'run' && c.timer && c.timer.pausedAt == null) {
-    const { endsAt: at, duration } = c.timer, before = current(c), warm = before.phase === 'warmup', gap = !!c.between;
+    const { endsAt: at, duration, kind: was } = c.timer, before = current(c), warm = before.phase === 'warmup', gap = !!c.between;
     const [kind] = settle(c, at);
     const st = c.steps[c.cursor], n = before.logs.length;
+    if (was === 'work' && c.auto && duration > 5000) out.push({ at: at - 5000, kind: 'lead', tone: 'lead5', title: '5초 남음', body: before.ex.name });
+    if (before.phase === 'routine' && kind !== 'rest-end') {
+      const now = current(c), side = now.ex.unilateral ? (c.side === 'L' ? ' · 왼쪽' : ' · 오른쪽') : '';
+      const title = kind === 'work-start' ? '시작' : c.stage === 'finish' ? '루틴 완료' : kind === 'side-end' ? '반대쪽으로 바꾸세요' : '끝 · 다음 준비';
+      out.push({ at, kind, tone: kind === 'work-start' ? 'start' : 'end', title, body: now.ex.name + side });
+      continue;
+    }
     const next = c.between && c.steps[nextPending(c)];
     const title = kind === 'rest-end' ? (gap ? '다음 운동 시작' : `${n + 1}/${before.sets}세트 시작`) : kind === 'side-end' ? '왼쪽 끝 · 오른쪽 준비' : warm ? '워밍업 종목 완료' : next && c.timer ? `종목 완료 · 휴식 ${c.timer.duration / 1000}초` : c.timer ? `${n}세트 끝 · 휴식 ${before.ex.rest}초` : '종목 완료';
     const body = warm && st !== before ? `다음: ${st.ex.name}` : gap && next ? next.ex.name : before.ex.name;
@@ -331,7 +364,7 @@ export function resumeSession(s, now) {
 
 /** 저장용 기록으로 정리한다. 진행 상태 필드는 남기지 않는다. */
 export function finalize(s) {
-  const { stage, between, side, sideSec, timer, restOverAt, draft, pausedAt, phase, phaseSince, cursor, noticeAck, gap, ...rec } = clone(s);
+  const { stage, between, side, sideSec, timer, restOverAt, draft, pausedAt, phase, phaseSince, cursor, noticeAck, gap, auto, ...rec } = clone(s);
   rec.status = rec.steps.some((x) => x.status === 'pending') ? 'partial' : 'done';
   return rec;
 }
@@ -360,6 +393,8 @@ export function makeDraft(st, last, work = null) {
   const reps = ex.seconds ? null : prev?.reps ?? old?.reps ?? ex.repMin;
   return { weight: weight ?? null, reps: reps ?? null };
 }
+/** 플라이오메트릭 지면 접촉 합계 */
+export const contacts = (s) => s.steps.flatMap((x) => (x.ex.evalType === 'plyo' ? x.logs : [])).reduce((a, l) => a + (l.contacts || 0), 0);
 /** 중량 볼륨(kg). 덤벨은 사용한 개수, 편측은 좌우를 합산한다. 맨몸·시간 종목은 null */
 export function volume(st) {
   const { ex, logs } = st;
@@ -367,12 +402,14 @@ export function volume(st) {
   const k = (ex.load === 'dumbbell' ? ex.dbCount || 2 : 1) * (ex.unilateral ? 2 : 1);
   return logs.reduce((a, l) => a + (l.weight || 0) * (l.reps || 0) * k, 0);
 }
+/** 스트레칭·코어·테스트를 뺀 실제 훈련 */
+export const isTraining = (s) => !['REST', 'MORNING', 'AMCORE', 'NIGHT', 'TEST'].includes(s.type);
 export function monthSummary(sessions, ym) {
   const list = sessions.filter((s) => s.date.startsWith(ym));
   const count = (t) => list.filter((s) => s.type === t).length;
   return {
-    workouts: list.filter((s) => s.type !== 'REST').length, partial: list.filter((s) => s.status === 'partial').length,
-    ms: list.reduce((a, s) => a + totalMs(s), 0), LEG: count('LEG'), PUSH: count('PUSH'), PULL: count('PULL'),
+    workouts: list.filter(isTraining).length, partial: list.filter((s) => isTraining(s) && s.status === 'partial').length,
+    ms: list.filter(isTraining).reduce((a, s) => a + totalMs(s), 0), LEG: count('LEG'), PUSH: count('PUSH'), PULL: count('PULL'),
   };
 }
 export function evalText(ex, log) {
@@ -388,10 +425,10 @@ export const makeBackup = (data, now) => ({ ...BACKUP, exportedAt: new Date(now)
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const badLog = (l) => !isObj(l) || ![l.weight, l.reps, l.seconds, l.rest].every(isNum);
+const badLog = (l) => !isObj(l) || ![l.weight, l.reps, l.seconds, l.rest, l.contacts, l.jump].every(isNum);
 const badEx = (e) => !isObj(e) || typeof e.id !== 'string' || typeof e.name !== 'string' || ![e.sets, e.repMin, e.repMax, e.seconds, e.rest, e.targetWeight, e.warmSets].every(isNum) || (e.alts != null && !Array.isArray(e.alts));
 const badStep = (x) => !isObj(x) || badEx(x.ex) || !Array.isArray(x.logs) || x.logs.some(badLog);
-const badSession = (s) => !isObj(s) || typeof s.id !== 'string' || !DATE.test(s.date) || !TYPES[s.type] || !Array.isArray(s.steps) || s.steps.some(badStep) || !(s.time == null || (isObj(s.time) && Object.values(s.time).every(isNum)));
+const badSession = (s) => !isObj(s) || typeof s.id !== 'string' || !DATE.test(s.date) || !TYPES[s.type] || !Array.isArray(s.steps) || s.steps.some(badStep) || !(s.extra == null || isObj(s.extra)) || !(s.time == null || (isObj(s.time) && Object.values(s.time).every(isNum)));
 
 /** 문제가 있으면 오류 문구, 정상이면 null */
 export function validateBackup(d) {
@@ -402,6 +439,10 @@ export function validateBackup(d) {
   if (!isObj(p) || !isObj(p.hang) || ![p.hang.sets, p.hang.seconds, p.hang.rest].every(Number.isFinite) || !isNum(p.gap) || !isObj(p.days) || !isObj(p.warmups)) return '프로그램 정보가 올바르지 않습니다.';
   for (const id of CYCLE) if (id !== 'REST' && (!isObj(p.days[id]) || !Array.isArray(p.days[id].items) || p.days[id].items.some(badEx))) return `${id} 프로그램이 올바르지 않습니다.`;
   for (const id of ['LEG', 'PUSH', 'PULL']) if (!Array.isArray(p.warmups[id]) || p.warmups[id].some(badEx)) return '워밍업 정보가 올바르지 않습니다.';
+  if (Object.values(p.days).some((x) => !isObj(x) || !Array.isArray(x.items) || x.items.some(badEx))) return '프로그램 정보가 올바르지 않습니다.';
+  if (p.routines != null && (!isObj(p.routines) || Object.values(p.routines).some((r) => !isObj(r) || !TYPES[r.type] || !Array.isArray(r.items) || !r.items.length || r.items.some(badEx)))) return '루틴 정보가 올바르지 않습니다.';
+  if (p.shelf != null && (!isObj(p.shelf) || Object.values(p.shelf).some((x) => !isObj(x) || CYCLE.some((id) => id !== 'REST' && (!Array.isArray(x[id]?.items) || x[id].items.some(badEx)))))) return '보관된 프로그램이 올바르지 않습니다.';
+  if (d.settings?.plans != null && (!Array.isArray(d.settings.plans) || d.settings.plans.some((x) => !isObj(x) || !DATE.test(x.date) || !TYPES[x.type]))) return '예정 정보가 올바르지 않습니다.';
   if (!isObj(d.settings)) return '설정 정보가 올바르지 않습니다.';
   if (!Array.isArray(d.sessions) || d.sessions.some(badSession)) return '운동 기록이 올바르지 않습니다.';
   if (!Array.isArray(d.body) || d.body.some((b) => !isObj(b) || typeof b.id !== 'string' || !DATE.test(b.date) || ![b.weight, b.smm, b.bfm, b.pbf].every(isNum))) return '인바디 기록이 올바르지 않습니다.';
