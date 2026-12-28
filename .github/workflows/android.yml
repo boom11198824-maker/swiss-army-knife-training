@@ -51,9 +51,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    # swiftshader_indirect는 API 33·34에서 화면을 끌 때 에뮬레이터가 멈춰 쓰지 않는다.
     strategy:
       fail-fast: false
-      matrix: { api: [33, 34, 35, 36], gpu: [swiftshader_indirect, swangle_indirect] }
+      matrix: { api: [33, 34, 35, 36], gpu: [swangle_indirect] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
